@@ -3,7 +3,7 @@ import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { OPERATION_LABELS, type Operation, type OperationStatus } from '@/types'
-import { CheckCircle, Circle, Loader, Play, ChevronRight } from 'lucide-react'
+import { CheckCircle, Circle, Loader, Play, CheckSquare } from 'lucide-react'
 import PinModal from '@/components/PinModal'
 
 const STATUT_CONFIG: Record<OperationStatus, { label: string; couleur: string; bg: string }> = {
@@ -12,23 +12,37 @@ const STATUT_CONFIG: Record<OperationStatus, { label: string; couleur: string; b
   terminee: { label: 'Terminée', couleur: '#16a34a', bg: '#dcfce7' },
 }
 
+type Action = 'demarrer' | 'valider'
+
 export default function ChefChantierPage() {
   const { worksite, operations, loading, error, refresh } = useWorksite()
   const { user } = useAuth()
 
-  /* Opération sélectionnée pour démarrage */
-  const [opADemarrer, setOpADemarrer] = useState<Operation | null>(null)
+  const [action, setAction] = useState<Action | null>(null)
+  const [opCible, setOpCible] = useState<Operation | null>(null)
   const [pinErreur, setPinErreur] = useState<string | null>(null)
   const [pinLoading, setPinLoading] = useState(false)
 
-  /* L'opération démarrable est la première "à_venir" quand il n'y a pas d'"en_cours" */
-  const aUneEnCours = operations.some(o => o.status === 'en_cours')
+  const opEnCours = operations.find(o => o.status === 'en_cours') ?? null
+  const aUneEnCours = opEnCours !== null
   const prochaineDemarrable = !aUneEnCours
     ? operations.find(o => o.status === 'a_venir') ?? null
     : null
 
-  async function confirmerDemarrage(pin: string) {
-    if (!opADemarrer || !user) return
+  function ouvrirAction(op: Operation, a: Action) {
+    setOpCible(op)
+    setAction(a)
+    setPinErreur(null)
+  }
+
+  function fermerModal() {
+    setAction(null)
+    setOpCible(null)
+    setPinErreur(null)
+  }
+
+  async function confirmerAction(pin: string) {
+    if (!opCible || !user) return
     setPinLoading(true)
     setPinErreur(null)
 
@@ -38,19 +52,40 @@ export default function ChefChantierPage() {
       return
     }
 
-    const { error: err } = await supabase
-      .from('operations')
-      .update({ status: 'en_cours', started_at: new Date().toISOString() })
-      .eq('id', opADemarrer.id)
+    if (action === 'demarrer') {
+      const { error: err } = await supabase
+        .from('operations')
+        .update({ status: 'en_cours', started_at: new Date().toISOString() })
+        .eq('id', opCible.id)
 
-    setPinLoading(false)
-
-    if (err) {
-      setPinErreur('Erreur lors du démarrage. Réessaie.')
-      return
+      if (err) { setPinErreur('Erreur. Réessaie.'); setPinLoading(false); return }
     }
 
-    setOpADemarrer(null)
+    if (action === 'valider') {
+      /* 1. Marque l'opération en cours comme terminée */
+      const { error: err } = await supabase
+        .from('operations')
+        .update({
+          status: 'terminee',
+          validated_at: new Date().toISOString(),
+          validated_by: user.id,
+        })
+        .eq('id', opCible.id)
+
+      if (err) { setPinErreur('Erreur. Réessaie.'); setPinLoading(false); return }
+
+      /* 2. Démarre automatiquement la suivante */
+      const suivante = operations.find(o => o.order === opCible.order + 1)
+      if (suivante && suivante.status === 'a_venir') {
+        await supabase
+          .from('operations')
+          .update({ status: 'en_cours', started_at: new Date().toISOString() })
+          .eq('id', suivante.id)
+      }
+    }
+
+    setPinLoading(false)
+    fermerModal()
     refresh()
   }
 
@@ -72,115 +107,124 @@ export default function ChefChantierPage() {
 
   const nbTerminees = operations.filter(o => o.status === 'terminee').length
   const progression = operations.length > 0 ? Math.round((nbTerminees / operations.length) * 100) : 0
-  const opEnCours = operations.find(o => o.status === 'en_cours')
 
   return (
     <div>
-      {/* En-tête du chantier */}
+      {/* En-tête chantier */}
       <div className="card" style={{ marginBottom: '1rem', background: 'var(--color-ydem-light)', border: 'none' }}>
-        <h1 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 0.25rem' }}>
-          {worksite.name}
-        </h1>
+        <h1 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 0.2rem' }}>{worksite.name}</h1>
         <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
           {worksite.client} · {worksite.location}
         </p>
-
-        <div style={{ marginTop: '0.9rem' }}>
+        <div style={{ marginTop: '0.75rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '0.3rem' }}>
             <span style={{ color: 'var(--color-texte-doux)' }}>{nbTerminees}/{operations.length} opérations</span>
             <span style={{ fontWeight: 700, color: 'var(--color-ydem-dark)' }}>{progression}%</span>
           </div>
           <div style={{ height: '8px', background: '#c8dff0', borderRadius: '999px', overflow: 'hidden' }}>
-            <div style={{ height: '100%', width: `${progression}%`, background: 'var(--color-ydem)', borderRadius: '999px', transition: 'width 0.4s ease' }} />
+            <div style={{ height: '100%', width: `${progression}%`, background: 'var(--color-ydem)', borderRadius: '999px', transition: 'width 0.4s' }} />
           </div>
         </div>
-
-        {opEnCours && (
-          <p style={{ margin: '0.75rem 0 0', fontSize: '0.85rem' }}>
-            <span style={{ fontWeight: 600 }}>En cours :</span> {OPERATION_LABELS[opEnCours.type]}
-          </p>
-        )}
       </div>
 
-      {/* Bannière si aucune opération en cours et la suivante peut démarrer */}
-      {!aUneEnCours && prochaineDemarrable && (
-        <div
-          style={{
-            background: '#fef9c3', border: '1px solid #fde047',
-            borderRadius: '0.75rem', padding: '0.75rem 1rem',
-            fontSize: '0.85rem', color: '#713f12', marginBottom: '0.75rem',
-          }}
-        >
-          Aucune opération en cours. Démarre <strong>{OPERATION_LABELS[prochaineDemarrable.type]}</strong> pour continuer.
+      {/* ── Zone d'action principale ── */}
+      {opEnCours && (
+        <div className="card" style={{ marginBottom: '1rem', border: '2px solid var(--color-ydem)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            <Loader size={18} color="var(--color-ydem)" style={{ animation: 'spin 2s linear infinite', flexShrink: 0 }} />
+            <span style={{ fontWeight: 700, fontSize: '1rem' }}>{OPERATION_LABELS[opEnCours.type]}</span>
+            <span style={{ background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', borderRadius: '999px', padding: '0.1rem 0.6rem', fontSize: '0.72rem', fontWeight: 700 }}>
+              En cours
+            </span>
+          </div>
+          {opEnCours.planned_hours != null && (
+            <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
+              Prévu : {opEnCours.planned_hours}h
+            </p>
+          )}
+          <button
+            className="btn btn-primary btn-lg btn-full"
+            onClick={() => ouvrirAction(opEnCours, 'valider')}
+          >
+            <CheckSquare size={20} />
+            Valider cette opération
+          </button>
         </div>
       )}
 
-      {/* Liste des opérations */}
+      {/* Pas d'opération en cours → inviter à démarrer la prochaine */}
+      {!aUneEnCours && prochaineDemarrable && (
+        <div className="card" style={{ marginBottom: '1rem', border: '2px solid #fde047', background: '#fef9c3' }}>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem', color: '#713f12', fontWeight: 600 }}>
+            Aucune opération en cours
+          </p>
+          <button
+            className="btn btn-primary btn-lg btn-full"
+            onClick={() => ouvrirAction(prochaineDemarrable, 'demarrer')}
+          >
+            <Play size={20} />
+            Démarrer — {OPERATION_LABELS[prochaineDemarrable.type]}
+          </button>
+        </div>
+      )}
+
+      {/* Toutes les opérations terminées */}
+      {!aUneEnCours && !prochaineDemarrable && operations.length > 0 && (
+        <div className="card" style={{ marginBottom: '1rem', background: '#dcfce7', border: '2px solid #16a34a', textAlign: 'center', padding: '1.5rem' }}>
+          <CheckCircle size={32} color="#16a34a" style={{ margin: '0 auto 0.5rem' }} />
+          <p style={{ margin: 0, fontWeight: 700, color: '#14532d' }}>Toutes les opérations sont terminées !</p>
+        </div>
+      )}
+
+      {/* Liste récapitulative des 6 opérations */}
       <h2 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.5rem' }}>
-        Opérations
+        Récapitulatif
       </h2>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
         {operations.map((op, i) => {
           const cfg = STATUT_CONFIG[op.status]
-          const peutDemarrer = prochaineDemarrable?.id === op.id
-
           return (
             <div
               key={op.id}
-              className="card"
               style={{
-                borderLeft: `4px solid ${cfg.couleur}`,
-                opacity: op.status === 'a_venir' && !peutDemarrer ? 0.5 : 1,
-                display: 'flex', alignItems: 'center', gap: '0.75rem',
-                padding: '0.9rem 1rem',
-                cursor: peutDemarrer ? 'pointer' : 'default',
+                display: 'flex', alignItems: 'center', gap: '0.65rem',
+                padding: '0.65rem 0.9rem',
+                background: 'var(--color-surface)',
+                borderRadius: '0.75rem',
+                border: `1px solid ${op.status === 'en_cours' ? 'var(--color-ydem)' : 'var(--color-bordure)'}`,
+                opacity: op.status === 'a_venir' ? 0.55 : 1,
               }}
-              onClick={() => peutDemarrer && setOpADemarrer(op)}
             >
-              <div style={{ flexShrink: 0, color: cfg.couleur }}>
+              <div style={{ color: cfg.couleur, flexShrink: 0 }}>
                 {op.status === 'terminee'
-                  ? <CheckCircle size={22} />
+                  ? <CheckCircle size={18} />
                   : op.status === 'en_cours'
-                  ? <Loader size={22} style={{ animation: 'spin 2s linear infinite' }} />
-                  : peutDemarrer
-                  ? <Play size={22} />
-                  : <Circle size={22} />
-                }
+                  ? <Loader size={18} style={{ animation: 'spin 2s linear infinite' }} />
+                  : <Circle size={18} />}
               </div>
-
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--color-texte-doux)' }}>{i + 1}.</span>
-                  <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>{OPERATION_LABELS[op.type]}</span>
-                  <span style={{ background: cfg.bg, color: cfg.couleur, borderRadius: '999px', padding: '0.1rem 0.6rem', fontSize: '0.72rem', fontWeight: 700 }}>
-                    {cfg.label}
-                  </span>
-                </div>
-                {op.planned_hours != null && (
-                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: 'var(--color-texte-doux)' }}>
-                    Prévu : {op.planned_hours}h
-                  </p>
-                )}
-                {peutDemarrer && (
-                  <p style={{ margin: '0.4rem 0 0', fontSize: '0.82rem', color: 'var(--color-ydem-dark)', fontWeight: 600 }}>
-                    Appuie pour démarrer →
-                  </p>
-                )}
-              </div>
-
-              <ChevronRight size={18} color={peutDemarrer ? 'var(--color-ydem)' : 'var(--color-texte-doux)'} style={{ flexShrink: 0 }} />
+              <span style={{ fontSize: '0.85rem', flex: 1 }}>
+                <span style={{ color: 'var(--color-texte-doux)', marginRight: '0.35rem' }}>{i + 1}.</span>
+                {OPERATION_LABELS[op.type]}
+              </span>
+              <span style={{ background: cfg.bg, color: cfg.couleur, borderRadius: '999px', padding: '0.1rem 0.55rem', fontSize: '0.7rem', fontWeight: 700 }}>
+                {cfg.label}
+              </span>
             </div>
           )
         })}
       </div>
 
-      {/* Modal PIN pour démarrer */}
-      {opADemarrer && (
+      {/* Modal PIN */}
+      {action && opCible && (
         <PinModal
-          titre={`Démarrer — ${OPERATION_LABELS[opADemarrer.type]}`}
-          description="Saisis ton PIN chef pour confirmer le démarrage."
-          onConfirm={confirmerDemarrage}
-          onCancel={() => { setOpADemarrer(null); setPinErreur(null) }}
+          titre={action === 'valider' ? `Valider — ${OPERATION_LABELS[opCible.type]}` : `Démarrer — ${OPERATION_LABELS[opCible.type]}`}
+          description={
+            action === 'valider'
+              ? 'Saisis ton PIN chef pour valider cette opération. La suivante démarrera automatiquement.'
+              : 'Saisis ton PIN chef pour confirmer le démarrage.'
+          }
+          onConfirm={confirmerAction}
+          onCancel={fermerModal}
           erreur={pinErreur}
           loading={pinLoading}
         />
