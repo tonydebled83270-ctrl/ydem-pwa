@@ -130,11 +130,20 @@ function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="vue-ensemble" replace />} />
-        <Route path="vue-ensemble"    element={<VueEnsemblePage />} />
-        <Route path="nouveau-chantier" element={<NouveauChantierPage />} />
-        <Route path="reserves"        element={<ReservesPage />} />
-        <Route path="journal"         element={<JournalPage />} />
+        <Route path="vue-ensemble" element={<VueEnsemblePage />} />
+        <Route path="reserves"     element={<ReservesPage />} />
+        <Route path="journal"      element={<JournalPage />} />
       </Route>
+
+      {/* Formulaire nouveau chantier — plein écran sans bottom nav */}
+      <Route
+        path="/direction/nouveau-chantier"
+        element={
+          <ProtectedRoute roles={['gestion', 'admin']}>
+            <NouveauChantierPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Route inconnue → accueil */}
       <Route path="*" element={<Navigate to="/" replace />} />

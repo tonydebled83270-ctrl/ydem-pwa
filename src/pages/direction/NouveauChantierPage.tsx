@@ -78,20 +78,22 @@ export default function NouveauChantierPage() {
   }
 
   return (
-    <div>
-      {/* En-tête */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem' }}>
+    <div style={{ minHeight: '100svh', background: 'var(--color-fond)', display: 'flex', flexDirection: 'column' }}>
+      {/* En-tête autonome */}
+      <header className="page-header">
         <button
           onClick={() => navigate(-1)}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
           aria-label="Retour"
         >
-          <ChevronLeft size={24} />
+          <ChevronLeft size={22} />
+          <span style={{ fontSize: '0.9rem' }}>Retour</span>
         </button>
-        <h1 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700 }}>Nouveau chantier</h1>
-      </div>
+        <h1 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>Nouveau chantier</h1>
+        <div style={{ width: '70px' }} />{/* équilibre visuel */}
+      </header>
 
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem', paddingBottom: '2rem' }}>
 
         {/* Infos générales */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
@@ -178,7 +180,7 @@ export default function NouveauChantierPage() {
                   step="0.5"
                   value={heures[type]}
                   onChange={e => setHeures(h => ({ ...h, [type]: e.target.value }))}
-                  placeholder="0"
+                  placeholder="—"
                   style={{ width: '80px', textAlign: 'center' }}
                 />
                 <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>h</span>
