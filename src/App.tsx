@@ -17,6 +17,7 @@ import RapportPage from '@/pages/chef/RapportPage'
 
 import GestionLayout from '@/layouts/GestionLayout'
 import VueEnsemblePage from '@/pages/direction/VueEnsemblePage'
+import NouveauChantierPage from '@/pages/direction/NouveauChantierPage'
 import ReservesPage from '@/pages/direction/ReservesPage'
 import JournalPage from '@/pages/direction/JournalPage'
 
@@ -129,9 +130,10 @@ function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="vue-ensemble" replace />} />
-        <Route path="vue-ensemble" element={<VueEnsemblePage />} />
-        <Route path="reserves"     element={<ReservesPage />} />
-        <Route path="journal"      element={<JournalPage />} />
+        <Route path="vue-ensemble"    element={<VueEnsemblePage />} />
+        <Route path="nouveau-chantier" element={<NouveauChantierPage />} />
+        <Route path="reserves"        element={<ReservesPage />} />
+        <Route path="journal"         element={<JournalPage />} />
       </Route>
 
       {/* Route inconnue → accueil */}
