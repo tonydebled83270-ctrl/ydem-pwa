@@ -1,9 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { HardHat, CheckSquare, Users, FileText, Bell } from 'lucide-react'
+import { HardHat, CheckSquare, Users, FileText, Bell, LogOut } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 
 export default function ChefLayout() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
 
   /* Nombre de demandes en attente — sera branché sur Supabase en Phase 4 */
   const demandesEnAttente = 0
@@ -35,6 +35,10 @@ export default function ChefLayout() {
           <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
             {user?.name ?? 'Chef'}
           </span>
+          <button onClick={signOut} title="Déconnexion"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
+            <LogOut size={18} />
+          </button>
           {/* Cloche avec badge si des demandes sont en attente */}
           <button
             style={{

@@ -1,9 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { LayoutDashboard, AlertCircle, BookOpen } from 'lucide-react'
+import { LayoutDashboard, AlertCircle, BookOpen, LogOut } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 
 export default function GestionLayout() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100svh' }}>
@@ -27,9 +27,15 @@ export default function GestionLayout() {
             Direction
           </span>
         </div>
-        <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
-          {user?.name ?? 'Direction'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
+            {user?.name ?? 'Direction'}
+          </span>
+          <button onClick={signOut} title="Déconnexion"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
+            <LogOut size={18} />
+          </button>
+        </div>
       </header>
 
       {/* Contenu de la page active */}

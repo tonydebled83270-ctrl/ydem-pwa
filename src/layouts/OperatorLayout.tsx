@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { Wrench, Camera, HardHat, AlertTriangle } from 'lucide-react'
+import { Wrench, Camera, HardHat, AlertTriangle, LogOut } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 
 /* Bouton d'urgence sécurité — accessible partout dans l'interface opérateur */
@@ -26,7 +26,7 @@ function UrgenceButton() {
 }
 
 export default function OperatorLayout() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100svh' }}>
@@ -38,9 +38,15 @@ export default function OperatorLayout() {
               fontWeight="700" fontSize="38" fill="#3FA0D6" letterSpacing="-1">Ydem</text>
           </svg>
         </div>
-        <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
-          {user?.name ?? 'Opérateur'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
+            {user?.name ?? 'Opérateur'}
+          </span>
+          <button onClick={signOut} title="Déconnexion"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
+            <LogOut size={18} />
+          </button>
+        </div>
       </header>
 
       {/* Bouton urgence fixe */}
