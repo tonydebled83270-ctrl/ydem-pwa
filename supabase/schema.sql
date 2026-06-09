@@ -243,15 +243,21 @@ drop policy if exists "Authenticated read all" on public.equipment;
 drop policy if exists "Authenticated read all" on public.reports;
 drop policy if exists "Authenticated read all" on public.journal;
 
-drop policy if exists "Authenticated write" on public.worksites;
-drop policy if exists "Authenticated write" on public.operations;
-drop policy if exists "Authenticated write" on public.timeentries;
-drop policy if exists "Authenticated write" on public.checklist_instances;
-drop policy if exists "Authenticated write" on public.photos;
-drop policy if exists "Authenticated write" on public.consumables_variances;
-drop policy if exists "Authenticated write" on public.reserves;
-drop policy if exists "Authenticated write" on public.requests;
-drop policy if exists "Authenticated write" on public.journal;
+drop policy if exists "Authenticated write"  on public.worksites;
+drop policy if exists "Authenticated write"  on public.operations;
+drop policy if exists "Authenticated write"  on public.timeentries;
+drop policy if exists "Authenticated write"  on public.checklist_instances;
+drop policy if exists "Authenticated write"  on public.photos;
+drop policy if exists "Authenticated write"  on public.consumables_variances;
+drop policy if exists "Authenticated write"  on public.reserves;
+drop policy if exists "Authenticated write"  on public.requests;
+drop policy if exists "Authenticated write"  on public.journal;
+
+drop policy if exists "Authenticated update" on public.worksites;
+drop policy if exists "Authenticated update" on public.operations;
+drop policy if exists "Authenticated update" on public.timeentries;
+drop policy if exists "Authenticated update" on public.checklist_instances;
+drop policy if exists "Authenticated update" on public.reports;
 
 create policy "Authenticated read all"  on public.users                 for select using (auth.role() = 'authenticated');
 create policy "Authenticated read all"  on public.worksites             for select using (auth.role() = 'authenticated');
@@ -270,6 +276,7 @@ create policy "Authenticated read all"  on public.equipment             for sele
 create policy "Authenticated read all"  on public.reports               for select using (auth.role() = 'authenticated');
 create policy "Authenticated read all"  on public.journal               for select using (auth.role() = 'authenticated');
 
+-- INSERT
 create policy "Authenticated write"  on public.worksites             for insert with check (auth.role() = 'authenticated');
 create policy "Authenticated write"  on public.operations            for insert with check (auth.role() = 'authenticated');
 create policy "Authenticated write"  on public.timeentries           for insert with check (auth.role() = 'authenticated');
@@ -279,3 +286,10 @@ create policy "Authenticated write"  on public.consumables_variances for insert 
 create policy "Authenticated write"  on public.reserves              for insert with check (auth.role() = 'authenticated');
 create policy "Authenticated write"  on public.requests              for insert with check (auth.role() = 'authenticated');
 create policy "Authenticated write"  on public.journal               for insert with check (auth.role() = 'authenticated');
+
+-- UPDATE
+create policy "Authenticated update" on public.worksites          for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.operations         for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.timeentries        for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.checklist_instances for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.reports            for update using (auth.role() = 'authenticated');
