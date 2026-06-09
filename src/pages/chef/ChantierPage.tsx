@@ -3,7 +3,7 @@ import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { OPERATION_LABELS, type Operation, type OperationStatus } from '@/types'
-import { CheckCircle, Circle, Loader, Play, CheckSquare } from 'lucide-react'
+import { CheckCircle, Circle, Loader, Play, CheckSquare, RotateCcw } from 'lucide-react'
 import PinModal from '@/components/PinModal'
 
 const STATUT_CONFIG: Record<OperationStatus, { label: string; couleur: string; bg: string }> = {
@@ -12,7 +12,7 @@ const STATUT_CONFIG: Record<OperationStatus, { label: string; couleur: string; b
   terminee: { label: 'Terminée', couleur: '#16a34a', bg: '#dcfce7' },
 }
 
-type Action = 'demarrer' | 'valider'
+type Action = 'demarrer' | 'valider' | 'rouvrir'
 
 export default function ChefChantierPage() {
   const { worksite, operations, loading, error, refresh } = useWorksite()
@@ -81,6 +81,24 @@ export default function ChefChantierPage() {
           .from('operations')
           .update({ status: 'en_cours', started_at: new Date().toISOString() })
           .eq('id', suivante.id)
+      }
+    }
+
+    if (action === 'rouvrir') {
+      /* 1. Remet l'opération cible en cours, marquée reopened */
+      const { error: err } = await supabase
+        .from('operations')
+        .update({ status: 'en_cours', reopened: true, validated_at: null, validated_by: null })
+        .eq('id', opCible.id)
+
+      if (err) { setPinErreur('Erreur. Réessaie.'); setPinLoading(false); return }
+
+      /* 2. Repasse l'opération en cours actuelle à "à venir" si elle existe */
+      if (opEnCours) {
+        await supabase
+          .from('operations')
+          .update({ status: 'a_venir', started_at: null })
+          .eq('id', opEnCours.id)
       }
     }
 
@@ -187,7 +205,6 @@ export default function ChefChantierPage() {
             <div
               key={op.id}
               style={{
-                display: 'flex', alignItems: 'center', gap: '0.65rem',
                 padding: '0.65rem 0.9rem',
                 background: 'var(--color-surface)',
                 borderRadius: '0.75rem',
@@ -195,20 +212,50 @@ export default function ChefChantierPage() {
                 opacity: op.status === 'a_venir' ? 0.55 : 1,
               }}
             >
-              <div style={{ color: cfg.couleur, flexShrink: 0 }}>
-                {op.status === 'terminee'
-                  ? <CheckCircle size={18} />
-                  : op.status === 'en_cours'
-                  ? <Loader size={18} style={{ animation: 'spin 2s linear infinite' }} />
-                  : <Circle size={18} />}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <div style={{ color: cfg.couleur, flexShrink: 0 }}>
+                  {op.status === 'terminee'
+                    ? <CheckCircle size={18} />
+                    : op.status === 'en_cours'
+                    ? <Loader size={18} style={{ animation: 'spin 2s linear infinite' }} />
+                    : <Circle size={18} />}
+                </div>
+                <span style={{ fontSize: '0.85rem', flex: 1 }}>
+                  <span style={{ color: 'var(--color-texte-doux)', marginRight: '0.35rem' }}>{i + 1}.</span>
+                  {OPERATION_LABELS[op.type]}
+                  {op.reopened && (
+                    <span style={{ marginLeft: '0.4rem', fontSize: '0.7rem', color: 'var(--color-alerte-orange)', fontWeight: 600 }}>
+                      (réouverture)
+                    </span>
+                  )}
+                </span>
+                <span style={{ background: cfg.bg, color: cfg.couleur, borderRadius: '999px', padding: '0.1rem 0.55rem', fontSize: '0.7rem', fontWeight: 700 }}>
+                  {cfg.label}
+                </span>
               </div>
-              <span style={{ fontSize: '0.85rem', flex: 1 }}>
-                <span style={{ color: 'var(--color-texte-doux)', marginRight: '0.35rem' }}>{i + 1}.</span>
-                {OPERATION_LABELS[op.type]}
-              </span>
-              <span style={{ background: cfg.bg, color: cfg.couleur, borderRadius: '999px', padding: '0.1rem 0.55rem', fontSize: '0.7rem', fontWeight: 700 }}>
-                {cfg.label}
-              </span>
+
+              {/* Bouton Rouvrir sur les opérations terminées */}
+              {op.status === 'terminee' && (
+                <button
+                  onClick={() => ouvrirAction(op, 'rouvrir')}
+                  style={{
+                    marginTop: '0.5rem',
+                    background: 'none',
+                    border: '1px solid var(--color-bordure)',
+                    borderRadius: '0.5rem',
+                    padding: '0.3rem 0.7rem',
+                    fontSize: '0.78rem',
+                    color: 'var(--color-texte-doux)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                  }}
+                >
+                  <RotateCcw size={13} />
+                  Rouvrir cette opération
+                </button>
+              )}
             </div>
           )
         })}
@@ -217,10 +264,16 @@ export default function ChefChantierPage() {
       {/* Modal PIN */}
       {action && opCible && (
         <PinModal
-          titre={action === 'valider' ? `Valider — ${OPERATION_LABELS[opCible.type]}` : `Démarrer — ${OPERATION_LABELS[opCible.type]}`}
+          titre={
+            action === 'valider' ? `Valider — ${OPERATION_LABELS[opCible.type]}`
+            : action === 'rouvrir' ? `Rouvrir — ${OPERATION_LABELS[opCible.type]}`
+            : `Démarrer — ${OPERATION_LABELS[opCible.type]}`
+          }
           description={
             action === 'valider'
               ? 'Saisis ton PIN chef pour valider cette opération. La suivante démarrera automatiquement.'
+              : action === 'rouvrir'
+              ? 'Saisis ton PIN chef pour rouvrir cette opération. Elle repassera en cours.'
               : 'Saisis ton PIN chef pour confirmer le démarrage.'
           }
           onConfirm={confirmerAction}
