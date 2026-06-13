@@ -32,6 +32,27 @@ create table if not exists public.worksites (
   created_at   timestamptz default now()
 );
 
+-- ─── Conteneurs (Phase inventaire) ─────────────────────────
+create table if not exists public.conteneurs (
+  id          uuid primary key default uuid_generate_v4(),
+  name        text not null,
+  description text,
+  created_at  timestamptz default now()
+);
+
+create table if not exists public.conteneur_items (
+  id           uuid primary key default uuid_generate_v4(),
+  conteneur_id uuid not null references public.conteneurs(id) on delete cascade,
+  categorie    text not null check (categorie in (
+    'sableuse','caisse_outils','spot','flexible',
+    'caisse_reparation','piece_detachee','consommable','autre'
+  )),
+  label        text not null,
+  qty          numeric not null default 1,
+  unit         text not null default 'u',
+  updated_at   timestamptz default now()
+);
+
 -- ─── Zones d'un chantier ────────────────────────────────────
 create table if not exists public.zones (
   id          uuid primary key default uuid_generate_v4(),
@@ -55,19 +76,30 @@ create table if not exists public.operations (
 
 -- ─── Pointages ──────────────────────────────────────────────
 create table if not exists public.timeentries (
-  id               uuid primary key default uuid_generate_v4(),
-  user_id          uuid not null references public.users(id),
-  worksite_id      uuid not null references public.worksites(id),
-  operation_id     uuid references public.operations(id),
-  date             date not null,
-  clock_in         time not null,
-  clock_out        time,
-  pause_min        int default 0,
-  source           text not null default 'tablette' check (source in ('tablette','manuelle')),
-  server_timestamp timestamptz default now(),  -- non modifiable par l'app
-  corrected_by     uuid references public.users(id),
-  corrected_at     timestamptz
+  id                uuid primary key default uuid_generate_v4(),
+  user_id           uuid not null references public.users(id),
+  worksite_id       uuid not null references public.worksites(id),
+  operation_id      uuid references public.operations(id),
+  date              date not null,
+  clock_in          time not null,
+  clock_out         time,
+  pause_min         int default 0,
+  source            text not null default 'tablette' check (source in ('tablette','manuelle')),
+  server_timestamp  timestamptz default now(),  -- non modifiable par l'app
+  corrected_by      uuid references public.users(id),
+  corrected_at      timestamptz,
+  correction_reason text,                       -- motif obligatoire pour toute correction
+  validated_by      uuid references public.users(id),
+  validated_at      timestamptz                 -- horodatage validation chef du soir
 );
+
+-- Migration Phase inventaire : lien chantier → conteneur
+alter table public.worksites add column if not exists conteneur_id uuid references public.conteneurs(id);
+
+-- Migration Phase 2 : ajoute les colonnes si la table existe déjà
+alter table public.timeentries add column if not exists correction_reason text;
+alter table public.timeentries add column if not exists validated_by      uuid references public.users(id);
+alter table public.timeentries add column if not exists validated_at      timestamptz;
 
 -- ─── Modèles de checklists ──────────────────────────────────
 create table if not exists public.checklist_templates (
@@ -206,6 +238,8 @@ create or replace rule journal_no_delete as on delete to public.journal do inste
 
 -- ─── Row Level Security (RLS) ───────────────────────────────
 -- Active RLS sur toutes les tables
+alter table public.conteneurs            enable row level security;
+alter table public.conteneur_items       enable row level security;
 alter table public.users                 enable row level security;
 alter table public.worksites             enable row level security;
 alter table public.zones                 enable row level security;
@@ -226,6 +260,14 @@ alter table public.journal               enable row level security;
 -- Politique simple Phase 0 : tout utilisateur authentifié peut tout lire/écrire
 -- (à affiner par rôle en Phase 1)
 -- drop if exists pour pouvoir relancer le script sans erreur
+drop policy if exists "Authenticated read all" on public.conteneurs;
+drop policy if exists "Authenticated read all" on public.conteneur_items;
+drop policy if exists "Authenticated write"    on public.conteneurs;
+drop policy if exists "Authenticated write"    on public.conteneur_items;
+drop policy if exists "Authenticated update"   on public.conteneurs;
+drop policy if exists "Authenticated update"   on public.conteneur_items;
+drop policy if exists "Authenticated delete"   on public.conteneurs;
+drop policy if exists "Authenticated delete"   on public.conteneur_items;
 drop policy if exists "Authenticated read all" on public.users;
 drop policy if exists "Authenticated read all" on public.worksites;
 drop policy if exists "Authenticated read all" on public.zones;
@@ -259,6 +301,13 @@ drop policy if exists "Authenticated update" on public.timeentries;
 drop policy if exists "Authenticated update" on public.checklist_instances;
 drop policy if exists "Authenticated update" on public.reports;
 
+create policy "Authenticated read all"  on public.conteneurs            for select using (auth.role() = 'authenticated');
+create policy "Authenticated read all"  on public.conteneur_items       for select using (auth.role() = 'authenticated');
+create policy "Authenticated write"     on public.conteneurs            for insert with check (auth.role() = 'authenticated');
+create policy "Authenticated write"     on public.conteneur_items       for insert with check (auth.role() = 'authenticated');
+create policy "Authenticated update"    on public.conteneurs            for update using (auth.role() = 'authenticated');
+create policy "Authenticated update"    on public.conteneur_items       for update using (auth.role() = 'authenticated');
+create policy "Authenticated delete"    on public.conteneur_items       for delete using (auth.role() = 'authenticated');
 create policy "Authenticated read all"  on public.users                 for select using (auth.role() = 'authenticated');
 create policy "Authenticated read all"  on public.worksites             for select using (auth.role() = 'authenticated');
 create policy "Authenticated read all"  on public.zones                 for select using (auth.role() = 'authenticated');
@@ -287,9 +336,31 @@ create policy "Authenticated write"  on public.reserves              for insert 
 create policy "Authenticated write"  on public.requests              for insert with check (auth.role() = 'authenticated');
 create policy "Authenticated write"  on public.journal               for insert with check (auth.role() = 'authenticated');
 
+-- INSERT consommables_planned (Phase 4)
+drop policy if exists "Authenticated write" on public.consumables_planned;
+create policy "Authenticated write" on public.consumables_planned for insert with check (auth.role() = 'authenticated');
+
 -- UPDATE
-create policy "Authenticated update" on public.worksites          for update using (auth.role() = 'authenticated');
-create policy "Authenticated update" on public.operations         for update using (auth.role() = 'authenticated');
-create policy "Authenticated update" on public.timeentries        for update using (auth.role() = 'authenticated');
+drop policy if exists "Authenticated update" on public.reserves;
+drop policy if exists "Authenticated update" on public.requests;
+create policy "Authenticated update" on public.worksites           for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.operations          for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.timeentries         for update using (auth.role() = 'authenticated');
 create policy "Authenticated update" on public.checklist_instances for update using (auth.role() = 'authenticated');
-create policy "Authenticated update" on public.reports            for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.reports             for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.reserves            for update using (auth.role() = 'authenticated');
+create policy "Authenticated update" on public.requests            for update using (auth.role() = 'authenticated');
+
+-- ─── Politiques Storage (bucket "photos") ───────────────────
+-- À lancer APRÈS avoir créé le bucket "photos" dans l'interface Storage
+drop policy if exists "Authenticated upload photos" on storage.objects;
+drop policy if exists "Public read photos"          on storage.objects;
+
+create policy "Authenticated upload photos"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'photos');
+
+create policy "Public read photos"
+  on storage.objects for select
+  using (bucket_id = 'photos');

@@ -1,32 +1,14 @@
+import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { Wrench, Camera, HardHat, AlertTriangle, LogOut } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
-
-/* Bouton d'urgence sécurité — accessible partout dans l'interface opérateur */
-function UrgenceButton() {
-  return (
-    <button
-      className="btn btn-danger"
-      style={{
-        position: 'fixed',
-        top: '0.75rem',
-        right: '0.75rem',
-        zIndex: 200,
-        minHeight: '2.5rem',
-        padding: '0.5rem 0.9rem',
-        fontSize: '0.85rem',
-        gap: '0.3rem',
-      }}
-      onClick={() => alert('🚨 Urgence sécurité signalée — appelle immédiatement le chef')}
-    >
-      <AlertTriangle size={16} />
-      Urgence
-    </button>
-  )
-}
+import UrgenceModal from '@/components/UrgenceModal'
+import ViewSwitcher from '@/components/ViewSwitcher'
+import OfflineBanner from '@/components/OfflineBanner'
 
 export default function OperatorLayout() {
   const { user, signOut } = useAuth()
+  const [showUrgence, setShowUrgence] = useState(false)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100svh' }}>
@@ -38,7 +20,17 @@ export default function OperatorLayout() {
               fontWeight="700" fontSize="38" fill="#3FA0D6" letterSpacing="-1">Ydem</text>
           </svg>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <ViewSwitcher current="operateur" />
+          {/* Bouton urgence sécurité — accessible partout */}
+          <button
+            className="btn btn-danger"
+            style={{ minHeight: '2.2rem', padding: '0.3rem 0.75rem', fontSize: '0.82rem', gap: '0.3rem' }}
+            onClick={() => setShowUrgence(true)}
+          >
+            <AlertTriangle size={15} />
+            Urgence
+          </button>
           <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
             {user?.name ?? 'Opérateur'}
           </span>
@@ -49,8 +41,7 @@ export default function OperatorLayout() {
         </div>
       </header>
 
-      {/* Bouton urgence fixe */}
-      <UrgenceButton />
+      <OfflineBanner />
 
       {/* Contenu de la page active */}
       <main className="page-content">
@@ -76,6 +67,9 @@ export default function OperatorLayout() {
           <span>Signaler</span>
         </NavLink>
       </nav>
+
+      {/* Modal urgence sécurité */}
+      {showUrgence && <UrgenceModal onClose={() => setShowUrgence(false)} />}
     </div>
   )
 }

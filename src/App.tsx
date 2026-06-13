@@ -14,12 +14,19 @@ import ChefChantierPage from '@/pages/chef/ChantierPage'
 import ValiderPage from '@/pages/chef/ValiderPage'
 import EquipePage from '@/pages/chef/EquipePage'
 import RapportPage from '@/pages/chef/RapportPage'
+import SignalementsPage from '@/pages/chef/SignalementsPage'
+import ConsommablesPage from '@/pages/chef/ConsommablesPage'
 
 import GestionLayout from '@/layouts/GestionLayout'
 import VueEnsemblePage from '@/pages/direction/VueEnsemblePage'
 import NouveauChantierPage from '@/pages/direction/NouveauChantierPage'
+import ChantierDetailPage from '@/pages/direction/ChantierDetailPage'
 import ReservesPage from '@/pages/direction/ReservesPage'
 import JournalPage from '@/pages/direction/JournalPage'
+import ConteneursPage from '@/pages/direction/ConteneursPage'
+import ConteneurDetailPage from '@/pages/direction/ConteneurDetailPage'
+import ChecklistsPage from '@/pages/direction/ChecklistsPage'
+import WorksiteTypesPage from '@/pages/direction/WorksiteTypesPage'
 
 /* Redirige vers les bonnes routes selon le rôle */
 function HomeRedirect() {
@@ -114,10 +121,12 @@ function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="chantier" replace />} />
-        <Route path="chantier" element={<ChefChantierPage />} />
-        <Route path="valider"  element={<ValiderPage />} />
-        <Route path="equipe"   element={<EquipePage />} />
-        <Route path="rapport"  element={<RapportPage />} />
+        <Route path="chantier"      element={<ChefChantierPage />} />
+        <Route path="valider"       element={<ValiderPage />} />
+        <Route path="equipe"        element={<EquipePage />} />
+        <Route path="consommables"  element={<ConsommablesPage />} />
+        <Route path="rapport"       element={<RapportPage />} />
+        <Route path="signalements"  element={<SignalementsPage />} />
       </Route>
 
       {/* Routes direction */}
@@ -130,9 +139,14 @@ function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="vue-ensemble" replace />} />
-        <Route path="vue-ensemble" element={<VueEnsemblePage />} />
-        <Route path="reserves"     element={<ReservesPage />} />
-        <Route path="journal"      element={<JournalPage />} />
+        <Route path="vue-ensemble"    element={<VueEnsemblePage />} />
+        <Route path="chantier/:id"    element={<ChantierDetailPage />} />
+        <Route path="conteneurs"      element={<ConteneursPage />} />
+        <Route path="conteneur/:id"   element={<ConteneurDetailPage />} />
+        <Route path="reserves"        element={<ReservesPage />} />
+        <Route path="journal"         element={<JournalPage />} />
+        <Route path="checklists"      element={<ChecklistsPage />} />
+        <Route path="types-chantier"  element={<WorksiteTypesPage />} />
       </Route>
 
       {/* Formulaire nouveau chantier — plein écran sans bottom nav */}
@@ -141,6 +155,16 @@ function AppRoutes() {
         element={
           <ProtectedRoute roles={['gestion', 'admin']}>
             <NouveauChantierPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Détail conteneur — accessible chef et direction, sans bottom nav */}
+      <Route
+        path="/chef/conteneur/:id"
+        element={
+          <ProtectedRoute roles={['chef', 'admin']}>
+            <ConteneurDetailPage />
           </ProtectedRoute>
         }
       />

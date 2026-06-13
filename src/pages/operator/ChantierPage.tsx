@@ -1,5 +1,5 @@
 import { useWorksite } from '@/hooks/useWorksite'
-import { OPERATION_LABELS, type OperationStatus } from '@/types'
+import { OPERATION_LABELS, type OperationType, type OperationStatus } from '@/types'
 import { CheckCircle, Circle, Loader, ChevronRight } from 'lucide-react'
 
 const STATUT_CONFIG: Record<OperationStatus, { icone: React.ReactNode; couleur: string; bg: string; label: string }> = {
@@ -93,7 +93,7 @@ export default function OperatorChantierPage() {
               <Loader size={22} style={{ animation: 'spin 2s linear infinite' }} />
             </span>
             <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
-              {OPERATION_LABELS[opEnCours.type]}
+              {OPERATION_LABELS[opEnCours.type as OperationType] ?? opEnCours.type}
             </p>
           </div>
           {opEnCours.planned_hours != null && (
@@ -137,7 +137,7 @@ export default function OperatorChantierPage() {
                   <span style={{ color: 'var(--color-texte-doux)', marginRight: '0.35rem', fontSize: '0.78rem' }}>
                     {i + 1}.
                   </span>
-                  {OPERATION_LABELS[op.type]}
+                  {OPERATION_LABELS[op.type as OperationType] ?? op.type}
                   {op.reopened && (
                     <span style={{ marginLeft: '0.4rem', fontSize: '0.7rem', color: 'var(--color-alerte-orange)', fontWeight: 600 }}>
                       (reprise)

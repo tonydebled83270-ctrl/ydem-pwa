@@ -35,17 +35,60 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Met en cache toutes les ressources statiques
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        // Stratégie réseau-d-abord pour les appels API Supabase
         runtimeCaching: [
+          // Lectures Supabase REST — NetworkFirst (cache 24h de secours)
           {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
+            urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
+            method: 'GET',
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'supabase-cache',
+              cacheName: 'supabase-get',
               expiration: { maxEntries: 200, maxAgeSeconds: 24 * 60 * 60 },
               networkTimeoutSeconds: 10,
+            },
+          },
+          // Écritures — NetworkOnly + Background Sync (file d'attente hors-ligne)
+          {
+            urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
+            method: 'POST',
+            handler: 'NetworkOnly',
+            options: {
+              backgroundSync: {
+                name: 'ydem-post-queue',
+                options: { maxRetentionTime: 24 * 60 },
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
+            method: 'PATCH',
+            handler: 'NetworkOnly',
+            options: {
+              backgroundSync: {
+                name: 'ydem-patch-queue',
+                options: { maxRetentionTime: 24 * 60 },
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
+            method: 'DELETE',
+            handler: 'NetworkOnly',
+            options: {
+              backgroundSync: {
+                name: 'ydem-delete-queue',
+                options: { maxRetentionTime: 24 * 60 },
+              },
+            },
+          },
+          // Photos Supabase Storage — NetworkFirst (cache 7 jours)
+          {
+            urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/.*/i,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'supabase-storage',
+              expiration: { maxEntries: 100, maxAgeSeconds: 7 * 24 * 60 * 60 },
             },
           },
         ],
