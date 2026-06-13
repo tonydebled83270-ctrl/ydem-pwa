@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import logoYdem from '@/assets/logo-ydem.png'
 
 export default function LoginPage() {
   const { signIn, profileError, signOut } = useAuth()
@@ -33,25 +34,8 @@ export default function LoginPage() {
     >
       {/* Logo */}
       <div style={{ marginBottom: '2.5rem', textAlign: 'center' }}>
-        <svg width="140" height="52" viewBox="0 0 140 52" fill="none" aria-label="Ydem">
-          {/* Swoosh ovale */}
-          <ellipse cx="70" cy="42" rx="65" ry="7" stroke="#3FA0D6" strokeWidth="2.5" fill="none" opacity="0.35" />
-          {/* Mot Ydem en italique */}
-          <text
-            x="70"
-            y="34"
-            textAnchor="middle"
-            fontFamily="system-ui, sans-serif"
-            fontStyle="italic"
-            fontWeight="700"
-            fontSize="38"
-            fill="#3FA0D6"
-            letterSpacing="-1"
-          >
-            Ydem
-          </text>
-        </svg>
-        <p style={{ color: 'var(--color-texte-doux)', fontSize: '0.9rem', margin: '0.5rem 0 0' }}>
+        <img src={logoYdem} alt="Ydem" style={{ height: '72px', objectFit: 'contain' }} />
+        <p style={{ color: 'var(--color-texte-doux)', fontSize: '0.9rem', margin: '0.75rem 0 0' }}>
           Carnet de chantier numérique
         </p>
       </div>
