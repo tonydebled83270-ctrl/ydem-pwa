@@ -15,7 +15,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons.svg'],
+      includeAssets: ['logo-ydem.png'],
       manifest: {
         name: 'Ydem — Carnet de chantier',
         short_name: 'Ydem',
@@ -27,10 +27,16 @@ export default defineConfig({
         start_url: '/',
         icons: [
           {
-            src: '/favicon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
-            purpose: 'any maskable',
+            src: '/logo-ydem.png',
+            sizes: '699x365',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/logo-ydem.png',
+            sizes: '699x365',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
       },

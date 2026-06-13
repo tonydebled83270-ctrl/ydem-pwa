@@ -3,6 +3,7 @@ import { LayoutDashboard, AlertCircle, BookOpen, Container, LogOut, Layers } fro
 import { useAuth } from '@/contexts/AuthContext'
 import ViewSwitcher from '@/components/ViewSwitcher'
 import OfflineBanner from '@/components/OfflineBanner'
+import logoYdem from '@/assets/logo-ydem.png'
 
 export default function GestionLayout() {
   const { user, signOut } = useAuth()
@@ -12,10 +13,7 @@ export default function GestionLayout() {
       {/* En-tête */}
       <header className="page-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <svg width="60" height="22" viewBox="0 0 140 52" fill="none" aria-label="Ydem">
-            <text x="70" y="34" textAnchor="middle" fontFamily="system-ui" fontStyle="italic"
-              fontWeight="700" fontSize="38" fill="#3FA0D6" letterSpacing="-1">Ydem</text>
-          </svg>
+          <img src={logoYdem} alt="Ydem" style={{ height: '36px', objectFit: 'contain' }} />
           <span style={{ fontSize: '0.75rem', background: '#f3e8ff', color: '#7c3aed', padding: '0.15rem 0.5rem', borderRadius: '999px', fontWeight: 600 }}>
             Direction
           </span>

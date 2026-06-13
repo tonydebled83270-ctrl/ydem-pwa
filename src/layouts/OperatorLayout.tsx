@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import UrgenceModal from '@/components/UrgenceModal'
 import ViewSwitcher from '@/components/ViewSwitcher'
 import OfflineBanner from '@/components/OfflineBanner'
+import logoYdem from '@/assets/logo-ydem.png'
 
 export default function OperatorLayout() {
   const { user, signOut } = useAuth()
@@ -14,11 +15,8 @@ export default function OperatorLayout() {
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100svh' }}>
       {/* En-tête */}
       <header className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <svg width="60" height="22" viewBox="0 0 140 52" fill="none" aria-label="Ydem">
-            <text x="70" y="34" textAnchor="middle" fontFamily="system-ui" fontStyle="italic"
-              fontWeight="700" fontSize="38" fill="#3FA0D6" letterSpacing="-1">Ydem</text>
-          </svg>
+        <div style={{ display: 'flex', alignItems: 'center' }}>
+          <img src={logoYdem} alt="Ydem" style={{ height: '36px', objectFit: 'contain' }} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <ViewSwitcher current="operateur" />

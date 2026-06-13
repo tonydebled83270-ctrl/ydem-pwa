@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 
 import LoginPage from '@/pages/LoginPage'
+import logoYdem from '@/assets/logo-ydem.png'
 
 import OperatorLayout from '@/layouts/OperatorLayout'
 import OperationPage from '@/pages/operator/OperationPage'
@@ -68,10 +69,7 @@ function LoadingScreen() {
         background: 'var(--color-ydem-bg)',
       }}
     >
-      <svg width="100" height="38" viewBox="0 0 140 52" fill="none" aria-label="Ydem">
-        <text x="70" y="34" textAnchor="middle" fontFamily="system-ui" fontStyle="italic"
-          fontWeight="700" fontSize="38" fill="#3FA0D6" letterSpacing="-1">Ydem</text>
-      </svg>
+      <img src={logoYdem} alt="Ydem" style={{ height: '48px', objectFit: 'contain' }} />
       <p style={{ color: 'var(--color-texte-doux)', margin: 0, fontSize: '0.9rem' }}>
         Chargement…
       </p>
