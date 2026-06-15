@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { PHOTOS_OBLIGATOIRES, opLabel, type OperationType } from '@/types'
-import { CheckSquare, AlertTriangle, CheckCircle, Loader, Plus, X } from 'lucide-react'
+import { CheckSquare, AlertTriangle, CheckCircle, Loader, Plus, X, FileText } from 'lucide-react'
 import ChecklistFinWidget from '@/components/ChecklistFinWidget'
 import PhotosSection from '@/components/PhotosSection'
 import PinModal from '@/components/PinModal'
@@ -17,14 +18,19 @@ const SEV_STYLE: Record<Severite, { bg: string; color: string; border: string }>
 }
 
 export default function ValiderPage() {
+  const navigate = useNavigate()
   const { worksite, operations, loading, refresh } = useWorksite()
   const { user } = useAuth()
 
   const [checklistOk, setChecklistOk] = useState(false)
   const [photosOk,    setPhotosOk]    = useState(false)
-  const [showPin,     setShowPin]     = useState(false)
-  const [pinErreur,   setPinErreur]   = useState<string | null>(null)
-  const [pinLoading,  setPinLoading]  = useState(false)
+  const [showPin,       setShowPin]       = useState(false)
+  const [pinErreur,     setPinErreur]     = useState<string | null>(null)
+  const [pinLoading,    setPinLoading]    = useState(false)
+  const [showPinCloture, setShowPinCloture] = useState(false)
+  const [pinClotureErr,  setPinClotureErr]  = useState<string | null>(null)
+  const [clotureLoading, setClotureLoading] = useState(false)
+  const [clotureDone,    setClotureDone]    = useState(false)
 
   /* Formulaire réserve */
   const [showReserve,   setShowReserve]   = useState(false)
@@ -77,6 +83,24 @@ export default function ValiderPage() {
     refresh()
   }
 
+  async function cloturerChantier(pin: string) {
+    if (!worksite || !user) return
+    setClotureLoading(true); setPinClotureErr(null)
+    if (pin !== user.pin) {
+      setPinClotureErr('PIN incorrect.')
+      setClotureLoading(false); return
+    }
+    const { error } = await supabase
+      .from('worksites')
+      .update({ status: 'termine' })
+      .eq('id', worksite.id)
+    setClotureLoading(false)
+    if (error) { setPinClotureErr('Erreur. Réessaie.'); return }
+    setShowPinCloture(false)
+    setClotureDone(true)
+    refresh()
+  }
+
   async function creerReserve() {
     if (!worksite || !user || !reserveTitre.trim()) return
     setReserveSaving(true)
@@ -100,22 +124,111 @@ export default function ValiderPage() {
     </div>
   )
 
-  if (!worksite || !opEnCours) return (
-    <div>
-      <h1 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: '1rem' }}>Valider</h1>
-      <div className="card" style={{ textAlign: 'center', padding: '2.5rem 1.25rem', color: 'var(--color-texte-doux)' }}>
-        <CheckSquare size={40} style={{ margin: '0 auto 0.75rem', color: 'var(--color-ydem)' }} />
-        <p style={{ margin: 0, fontWeight: 500 }}>
-          {!worksite ? 'Aucun chantier actif.' : 'Aucune opération en cours à valider.'}
-        </p>
-        {worksite && (
-          <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem' }}>
-            Lance une opération depuis l'onglet « Le chantier ».
-          </p>
+  if (!worksite || !opEnCours) {
+    const toutesTerminees = worksite && operations.length > 0 && operations.every(o => o.status === 'terminee')
+
+    return (
+      <div>
+        <h1 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: '1rem' }}>Valider</h1>
+
+        {!worksite ? (
+          <div className="card" style={{ textAlign: 'center', padding: '2.5rem 1.25rem', color: 'var(--color-texte-doux)' }}>
+            <CheckSquare size={40} style={{ margin: '0 auto 0.75rem', color: 'var(--color-ydem)' }} />
+            <p style={{ margin: 0, fontWeight: 500 }}>Aucun chantier actif.</p>
+          </div>
+
+        ) : toutesTerminees ? (
+          /* ── Toutes les opérations terminées → clôture possible ── */
+          clotureDone ? (
+            <div className="card" style={{ textAlign: 'center', padding: '2.5rem 1.25rem', background: '#dcfce7', border: '2px solid #16a34a' }}>
+              <CheckCircle size={44} color="#16a34a" style={{ margin: '0 auto 0.75rem', display: 'block' }} />
+              <p style={{ margin: 0, fontWeight: 700, fontSize: '1.1rem', color: '#14532d' }}>Chantier clôturé</p>
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#166534' }}>
+                Le chantier a été marqué comme terminé.
+              </p>
+            </div>
+          ) : (
+            <div>
+              {/* Récap opérations */}
+              <div className="card" style={{ marginBottom: '1rem', background: '#dcfce7', border: '2px solid #16a34a' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
+                  <CheckCircle size={22} color="#16a34a" />
+                  <p style={{ margin: 0, fontWeight: 700, fontSize: '1rem', color: '#14532d' }}>
+                    Toutes les opérations sont terminées
+                  </p>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                  {operations.map(op => (
+                    <div key={op.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', color: '#166534' }}>
+                      <CheckCircle size={14} color="#16a34a" style={{ flexShrink: 0 }} />
+                      {op.custom_label ?? op.type}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Rappel rapport de fin */}
+              <div className="card" style={{ marginBottom: '0.75rem', background: '#eff6ff', border: '1.5px solid #93c5fd' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                  <FileText size={18} color="#1d4ed8" style={{ flexShrink: 0 }} />
+                  <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', color: '#1e40af' }}>
+                    Rapport de fin de chantier
+                  </p>
+                </div>
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#1e40af' }}>
+                  Génère et valide le rapport de fin <strong>avant</strong> de clôturer. Il ne pourra plus être généré une fois le chantier fermé.
+                </p>
+                <button
+                  onClick={() => navigate('/chef/rapport')}
+                  style={{ padding: '0.6rem 1rem', borderRadius: '0.6rem', background: '#1d4ed8', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                >
+                  <FileText size={15} /> Aller au rapport
+                </button>
+              </div>
+
+              {/* Bouton clôture */}
+              <div className="card" style={{ background: '#fff7ed', border: '2px solid #fb923c' }}>
+                <p style={{ margin: '0 0 0.4rem', fontWeight: 700, fontSize: '0.95rem', color: '#92400e' }}>
+                  Clôturer le chantier
+                </p>
+                <p style={{ margin: '0 0 1rem', fontSize: '0.82rem', color: '#c2410c' }}>
+                  Cette action marque le chantier comme <strong>terminé</strong>. Il ne sera plus visible dans les listes actives. Confirme avec ton PIN.
+                </p>
+                <button
+                  onClick={() => { setShowPinCloture(true); setPinClotureErr(null) }}
+                  style={{ width: '100%', padding: '1rem', borderRadius: '0.75rem', background: '#ea580c', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                >
+                  <CheckSquare size={20} /> Clôturer le chantier
+                </button>
+              </div>
+            </div>
+          )
+
+        ) : (
+          /* ── Opérations en cours mais aucune "en_cours" (a_venir restantes) ── */
+          <div className="card" style={{ textAlign: 'center', padding: '2.5rem 1.25rem', color: 'var(--color-texte-doux)' }}>
+            <CheckSquare size={40} style={{ margin: '0 auto 0.75rem', color: 'var(--color-ydem)' }} />
+            <p style={{ margin: 0, fontWeight: 500 }}>Aucune opération en cours à valider.</p>
+            <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem' }}>
+              Lance une opération depuis l'onglet « Le chantier ».
+            </p>
+          </div>
+        )}
+
+        {/* Modal PIN clôture */}
+        {showPinCloture && (
+          <PinModal
+            titre="Clôturer le chantier"
+            description={worksite?.name}
+            loading={clotureLoading}
+            erreur={pinClotureErr}
+            onConfirm={cloturerChantier}
+            onCancel={() => setShowPinCloture(false)}
+          />
         )}
       </div>
-    </div>
-  )
+    )
+  }
 
   return (
     <div>

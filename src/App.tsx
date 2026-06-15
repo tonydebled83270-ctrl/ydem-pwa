@@ -9,6 +9,7 @@ import OperationPage from '@/pages/operator/OperationPage'
 import PhotosPage from '@/pages/operator/PhotosPage'
 import OperatorChantierPage from '@/pages/operator/ChantierPage'
 import SignalerPage from '@/pages/operator/SignalerPage'
+import OperatorChecklistPage from '@/pages/operator/ChecklistPage'
 
 import ChefLayout from '@/layouts/ChefLayout'
 import ChefChantierPage from '@/pages/chef/ChantierPage'
@@ -17,6 +18,11 @@ import EquipePage from '@/pages/chef/EquipePage'
 import RapportPage from '@/pages/chef/RapportPage'
 import SignalementsPage from '@/pages/chef/SignalementsPage'
 import ConsommablesPage from '@/pages/chef/ConsommablesPage'
+
+import VueInstallationPage    from '@/pages/installation/VueInstallationPage'
+import ParcMaterielPage        from '@/pages/installation/ParcMaterielPage'
+import CreateInstallationPage  from '@/pages/installation/CreateInstallationPage'
+import CompresseurPage         from '@/pages/installation/CompresseurPage'
 
 import GestionLayout from '@/layouts/GestionLayout'
 import VueEnsemblePage from '@/pages/direction/VueEnsemblePage'
@@ -28,6 +34,9 @@ import ConteneursPage from '@/pages/direction/ConteneursPage'
 import ConteneurDetailPage from '@/pages/direction/ConteneurDetailPage'
 import ChecklistsPage from '@/pages/direction/ChecklistsPage'
 import WorksiteTypesPage from '@/pages/direction/WorksiteTypesPage'
+import GestionEquipePage from '@/pages/direction/EquipePage'
+import RecapHebdoPage    from '@/pages/direction/RecapHebdoPage'
+import AdminPage         from '@/pages/admin/AdminPage'
 
 /* Redirige vers les bonnes routes selon le rôle */
 function HomeRedirect() {
@@ -104,6 +113,7 @@ function AppRoutes() {
       >
         <Route index element={<Navigate to="operation" replace />} />
         <Route path="operation" element={<OperationPage />} />
+        <Route path="checklist" element={<OperatorChecklistPage />} />
         <Route path="photos"    element={<PhotosPage />} />
         <Route path="chantier"  element={<OperatorChantierPage />} />
         <Route path="signaler"  element={<SignalerPage />} />
@@ -138,6 +148,8 @@ function AppRoutes() {
       >
         <Route index element={<Navigate to="vue-ensemble" replace />} />
         <Route path="vue-ensemble"    element={<VueEnsemblePage />} />
+        <Route path="equipe"          element={<GestionEquipePage />} />
+        <Route path="admin"           element={<AdminPage />} />
         <Route path="chantier/:id"    element={<ChantierDetailPage />} />
         <Route path="conteneurs"      element={<ConteneursPage />} />
         <Route path="conteneur/:id"   element={<ConteneurDetailPage />} />
@@ -156,6 +168,22 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+
+      {/* Récap hebdo — plein écran sans bottom nav */}
+      <Route
+        path="/direction/recap-hebdo"
+        element={
+          <ProtectedRoute roles={['gestion', 'admin']}>
+            <RecapHebdoPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Module Installation — plein écran, sans ChefLayout bottom nav */}
+      <Route path="/chef/installation" element={<ProtectedRoute roles={['chef','admin']}><VueInstallationPage /></ProtectedRoute>} />
+      <Route path="/chef/installation/parc" element={<ProtectedRoute roles={['chef','admin']}><ParcMaterielPage /></ProtectedRoute>} />
+      <Route path="/chef/installation/creer" element={<ProtectedRoute roles={['chef','admin']}><CreateInstallationPage /></ProtectedRoute>} />
+      <Route path="/chef/installation/compresseur/:id" element={<ProtectedRoute roles={['chef','admin']}><CompresseurPage /></ProtectedRoute>} />
 
       {/* Détail conteneur — accessible chef et direction, sans bottom nav */}
       <Route

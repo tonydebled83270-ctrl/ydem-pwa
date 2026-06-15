@@ -31,8 +31,26 @@ export function useWorksite(): WorksiteData {
 
       let ws: Worksite | null = null
 
-      /* 1. Chantier assigné explicitement à cet utilisateur (non terminé) */
+      /* 0. Chantier assigné directement au profil utilisateur (opérateur assigné par le chef) */
       if (userId) {
+        const { data: profile } = await supabase
+          .from('users')
+          .select('current_worksite_id')
+          .eq('id', userId)
+          .maybeSingle()
+        if (profile?.current_worksite_id) {
+          const { data } = await supabase
+            .from('worksites')
+            .select('*')
+            .eq('id', profile.current_worksite_id)
+            .neq('status', 'termine')
+            .maybeSingle()
+          if (data) ws = data as Worksite
+        }
+      }
+
+      /* 1. Chantier assigné explicitement à cet utilisateur (chef référent) */
+      if (!ws && userId) {
         const { data } = await supabase
           .from('worksites')
           .select('*')

@@ -50,7 +50,7 @@ export default function UrgenceModal({ onClose }: Props) {
               <CheckCircle size={52} color="#16a34a" style={{ margin: '0 auto 0.75rem', display: 'block' }} />
               <p style={{ fontWeight: 700, fontSize: '1.1rem', margin: 0 }}>Urgence signalée !</p>
               <p style={{ color: '#6b7f8f', fontSize: '0.85rem', margin: '0.5rem 0 0' }}>
-                Appelle le chef immédiatement par téléphone.
+                L'alerte est visible sur la tablette du chef. Reste en sécurité.
               </p>
             </div>
           ) : (
@@ -60,7 +60,7 @@ export default function UrgenceModal({ onClose }: Props) {
                   Utilise ce bouton uniquement en cas de danger réel pour toi ou un collègue.
                 </p>
                 <p style={{ margin: '0.4rem 0 0', fontSize: '0.82rem', color: '#991b1b' }}>
-                  Appelle également le chef directement par téléphone.
+                  L'alerte sera immédiatement visible sur la tablette du chef.
                 </p>
               </div>
 

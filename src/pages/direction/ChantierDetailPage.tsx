@@ -52,6 +52,7 @@ export default function ChantierDetailPage() {
   const [worksite,    setWorksite]    = useState<Worksite | null>(null)
   const [operations,  setOperations]  = useState<Operation[]>([])
   const [timeentries, setTimeentries] = useState<TimeEntry[]>([])
+  const [reserves,    setReserves]    = useState<any[]>([])
   const [loading,     setLoading]     = useState(true)
 
   /* État du formulaire d'édition des prévisions */
@@ -70,11 +71,12 @@ export default function ChantierDetailPage() {
   useEffect(() => {
     if (!id) return
     async function load() {
-      const [{ data: ws }, { data: ops }, { data: te }, { data: chefList }] = await Promise.all([
+      const [{ data: ws }, { data: ops }, { data: te }, { data: chefList }, { data: resData }] = await Promise.all([
         supabase.from('worksites').select('*').eq('id', id).single(),
         supabase.from('operations').select('*').eq('worksite_id', id).order('"order"', { ascending: true }),
         supabase.from('timeentries').select('*').eq('worksite_id', id),
         supabase.from('users').select('id, name').eq('role', 'chef').order('name'),
+        supabase.from('reserves').select('*').eq('worksite_id', id).order('created_at', { ascending: false }),
       ])
       if (ws) {
         setWorksite(ws as Worksite)
@@ -83,6 +85,7 @@ export default function ChantierDetailPage() {
       setOperations((ops ?? []) as Operation[])
       setTimeentries((te ?? []) as TimeEntry[])
       setChefs((chefList ?? []) as { id: string; name: string }[])
+      setReserves((resData ?? []) as any[])
       setLoading(false)
     }
     load()
@@ -260,6 +263,98 @@ export default function ChantierDetailPage() {
             </div>
           )}
 
+          {/* Bilan par étape (lecture) */}
+          {!editMode && (() => {
+            type OpBilan = { label: string; actual: number; planned: number | null; pct: number | null; voyant: Voyant; status: string }
+            const bilans: OpBilan[] = operations.map(op => {
+              const entries = timeentries.filter(e => e.operation_id === op.id)
+              const actual  = computeActualHours(entries)
+              const planned = op.planned_hours ?? null
+              const pct     = planned && planned > 0 ? Math.round(((actual - planned) / planned) * 100) : null
+              return {
+                label:   OPERATION_LABELS[op.type as OperationType] ?? op.type,
+                actual, planned, pct,
+                voyant:  heuresVoyant(planned, actual),
+                status:  op.status,
+              }
+            })
+
+            const terminees  = bilans.filter(b => b.status === 'terminee')
+            if (terminees.length === 0) {
+              /* Aucune opération terminée — garder le résumé des dépassements actifs */
+              const overruns = bilans.filter(b => b.status !== 'a_venir' && b.voyant !== 'vert' && b.voyant !== 'neutre' && b.planned)
+              if (overruns.length === 0) return null
+              const hasCritical = overruns.some(o => o.voyant === 'rouge')
+              return (
+                <div style={{ marginBottom: '0.75rem', padding: '0.7rem 0.9rem', background: hasCritical ? '#fee2e2' : '#fff7ed', borderRadius: '0.55rem', border: `1px solid ${hasCritical ? '#fca5a5' : '#fde68a'}` }}>
+                  <p style={{ margin: '0 0 0.4rem', fontSize: '0.7rem', fontWeight: 700, color: hasCritical ? '#dc2626' : '#92400e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Étapes en dépassement en cours
+                  </p>
+                  {overruns.map(o => (
+                    <div key={o.label} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.3rem' }}>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 500, color: '#1e293b', flex: 1 }}>{o.label}</span>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 700, color: o.voyant === 'rouge' ? '#dc2626' : '#ea580c' }}>
+                        {o.actual.toFixed(1)} h / {o.planned} h
+                      </span>
+                      {o.pct !== null && (
+                        <span style={{ fontSize: '0.72rem', color: o.voyant === 'rouge' ? '#dc2626' : '#ea580c', whiteSpace: 'nowrap' }}>
+                          ({o.pct > 0 ? '+' : ''}{o.pct} %)
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+
+            /* Au moins une opération terminée — bilan de fin */
+            const nbConformes = terminees.filter(b => b.voyant === 'vert' || b.voyant === 'neutre').length
+            const nbAttention = terminees.filter(b => b.voyant === 'orange').length
+            const nbDepasse   = terminees.filter(b => b.voyant === 'rouge').length
+            const hasCritical = nbDepasse > 0
+
+            return (
+              <div style={{ marginBottom: '0.75rem', background: 'var(--color-fond)', borderRadius: '0.65rem', overflow: 'hidden' }}>
+                {/* Bandeau résumé */}
+                <div style={{ display: 'flex', gap: '0.5rem', padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--color-bordure)' }}>
+                  {nbConformes > 0 && (
+                    <span style={{ flex: 1, textAlign: 'center', background: '#dcfce7', color: '#16a34a', borderRadius: '0.5rem', padding: '0.3rem 0.25rem', fontSize: '0.78rem', fontWeight: 700 }}>
+                      ✓ {nbConformes} conforme{nbConformes > 1 ? 's' : ''}
+                    </span>
+                  )}
+                  {nbAttention > 0 && (
+                    <span style={{ flex: 1, textAlign: 'center', background: '#fff7ed', color: '#ea580c', borderRadius: '0.5rem', padding: '0.3rem 0.25rem', fontSize: '0.78rem', fontWeight: 700 }}>
+                      ⚠ {nbAttention} attention
+                    </span>
+                  )}
+                  {nbDepasse > 0 && (
+                    <span style={{ flex: 1, textAlign: 'center', background: '#fee2e2', color: '#dc2626', borderRadius: '0.5rem', padding: '0.3rem 0.25rem', fontSize: '0.78rem', fontWeight: 700 }}>
+                      ✗ {nbDepasse} dépassement{nbDepasse > 1 ? 's' : ''}
+                    </span>
+                  )}
+                </div>
+
+                {/* Détail par étape terminée */}
+                {terminees.map(b => {
+                  const vc = VOYANT_CFG[b.voyant]
+                  return (
+                    <div key={b.label} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.55rem 0.75rem', borderBottom: '1px solid var(--color-bordure)' }}>
+                      <span style={{ flex: 1, fontSize: '0.85rem', fontWeight: 500, color: 'var(--color-texte)' }}>{b.label}</span>
+                      <span style={{ fontSize: '0.82rem', color: 'var(--color-texte-doux)', whiteSpace: 'nowrap' }}>
+                        {b.actual.toFixed(1)} h{b.planned ? ` / ${b.planned} h` : ''}
+                      </span>
+                      <span style={{ background: vc.bg, color: vc.color, borderRadius: '4px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap', minWidth: '80px', textAlign: 'center' }}>
+                        {b.pct !== null
+                          ? (b.pct <= 0 ? `✓ ${Math.abs(b.pct)} % sous` : `${b.pct > 15 ? '✗' : '⚠'} +${b.pct} %`)
+                          : '— sans prévu'}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            )
+          })()}
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             {operations.map(op => {
               const entries = timeentries.filter(e => e.operation_id === op.id)
@@ -328,7 +423,7 @@ export default function ChantierDetailPage() {
                     </div>
                   </div>
                   {op.planned_hours != null && (
-                    <span style={{ background: vc.bg, color: vc.color, borderRadius: '4px', padding: '0.1rem 0.5rem', fontSize: '0.65rem', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    <span style={{ background: vc.bg, color: vc.color, borderRadius: '4px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>
                       {vc.label}
                     </span>
                   )}
@@ -380,18 +475,80 @@ export default function ChantierDetailPage() {
         )}
 
         {/* Réserves */}
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h2 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-texte-doux)', letterSpacing: '0.05em' }}>
-              Réserves qualité
-            </h2>
-            <button
-              onClick={() => navigate('/direction/reserves')}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-ydem)', fontSize: '0.82rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.3rem', padding: 0 }}>
-              <AlertCircle size={14} /> Voir toutes
-            </button>
-          </div>
-        </div>
+        {(() => {
+          const ouvertes  = reserves.filter(r => r.status === 'ouverte')
+          const traitees  = reserves.filter(r => r.status === 'traitee')
+          const critiques = ouvertes.filter(r => r.severity === 'critique')
+
+          const SEV_CFG: Record<string, { color: string; bg: string; label: string }> = {
+            faible:   { color: '#1e7aad', bg: '#e8f4fc', label: 'Faible'   },
+            moyenne:  { color: '#b45309', bg: '#fff7ed', label: 'Moyenne'  },
+            critique: { color: '#dc2626', bg: '#fee2e2', label: 'Critique' },
+          }
+
+          return (
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: reserves.length > 0 ? '0.75rem' : 0 }}>
+                <h2 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-texte-doux)', letterSpacing: '0.05em' }}>
+                  Réserves qualité
+                  {reserves.length > 0 && (
+                    <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', fontWeight: 700,
+                      color: critiques.length > 0 ? '#dc2626' : ouvertes.length > 0 ? '#b45309' : '#16a34a',
+                      background: critiques.length > 0 ? '#fee2e2' : ouvertes.length > 0 ? '#fff7ed' : '#dcfce7',
+                      padding: '0.1rem 0.45rem', borderRadius: '999px', textTransform: 'none', letterSpacing: 0 }}>
+                      {ouvertes.length > 0 ? `${ouvertes.length} ouverte${ouvertes.length > 1 ? 's' : ''}` : 'Tout levé'}
+                    </span>
+                  )}
+                </h2>
+                <button
+                  onClick={() => navigate('/direction/reserves')}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-ydem)', fontSize: '0.82rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.3rem', padding: 0 }}>
+                  <AlertCircle size={14} /> Toutes
+                </button>
+              </div>
+
+              {reserves.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)', fontStyle: 'italic' }}>
+                  Aucune réserve enregistrée.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {reserves.map(r => {
+                    const sev    = SEV_CFG[r.severity ?? 'faible']
+                    const isOpen = r.status === 'ouverte'
+                    return (
+                      <div key={r.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', padding: '0.6rem 0.75rem', background: 'var(--color-fond)', borderRadius: '0.55rem', borderLeft: `3px solid ${isOpen ? sev.color : '#22c55e'}` }}>
+                        {r.photo_url && (
+                          <img src={r.photo_url} alt="réserve"
+                            style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '4px', flexShrink: 0, border: '1px solid var(--color-bordure)' }} />
+                        )}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <p style={{ margin: 0, fontWeight: 600, fontSize: '0.85rem', color: 'var(--color-texte)' }}>{r.title}</p>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', color: sev.color, background: sev.bg, padding: '0.1rem 0.4rem', borderRadius: '3px' }}>
+                              {sev.label}
+                            </span>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 600, color: isOpen ? '#b45309' : '#16a34a' }}>
+                              {isOpen ? 'Non levée' : `Levée${r.resolved_at ? ' le ' + new Date(r.resolved_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''}`}
+                            </span>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--color-texte-doux)', marginLeft: 'auto' }}>
+                              {new Date(r.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {traitees.length > 0 && ouvertes.length > 0 && (
+                    <p style={{ margin: '0.15rem 0 0', fontSize: '0.72rem', color: '#16a34a', fontWeight: 600 }}>
+                      ✓ {traitees.length} réserve{traitees.length > 1 ? 's' : ''} levée{traitees.length > 1 ? 's' : ''}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })()}
 
       </div>
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>

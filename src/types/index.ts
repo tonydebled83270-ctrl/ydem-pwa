@@ -13,13 +13,25 @@ export type OperationType =
 export type OperationStatus = 'a_venir' | 'en_cours' | 'terminee'
 export type WorksiteStatus = 'preparation' | 'en_cours' | 'termine'
 
+export interface Agence {
+  id: string
+  name: string
+  contact_email: string | null
+  created_at: string
+}
+
 export interface User {
   id: string
   name: string
   initials: string
   role: Role
   pin?: string
-  email: string
+  email: string | null
+  archived?: boolean
+  ghost_worker?: boolean
+  is_demo?: boolean
+  current_worksite_id?: string | null
+  agence_id?: string | null
 }
 
 export interface Worksite {
@@ -231,6 +243,150 @@ export interface ConsommableEcart {
   reason: string | null
   reported_by: string | null
   at: string
+}
+
+export interface ConsommableReappro {
+  id: string
+  worksite_id: string
+  kind: 'abrasif' | 'petit' | 'epi'
+  qty: number
+  unit: string
+  note: string | null
+  reported_by: string | null
+  created_at: string
+}
+
+/* ── Module Installation & Matériel ──────────────────────────── */
+
+export interface Equipement {
+  id: string
+  type: 'conteneur' | 'compresseur' | 'tremie' | 'sableuse' | 'depoussiéreur'
+  nom: string
+  marque: string | null
+  modele: string | null
+  capacite_gnr: number | null
+  conso_ralenti: number | null
+  conso_1_sableuse: number | null
+  conso_2_sableuses: number | null
+  conso_3_sableuses: number | null
+  conso_4_sableuses: number | null
+  capacite_tremie: number | null
+  abrasif_type: string | null
+  debit_abrasif_kg_h: number | null
+  esp32_id: string | null
+  gpio_pin: number | null
+  volume_seau: number | null
+  seuil_alerte_pct: number | null
+  created_at: string
+}
+
+export interface Installation {
+  id: string
+  chantier_id: string
+  nom: string
+  date_debut: string | null
+  date_fin: string | null
+  statut: 'actif' | 'termine' | 'pause'
+  created_at: string
+}
+
+export interface InstallationEquipement {
+  id: string
+  installation_id: string
+  equipement_id: string
+  equipement_parent_id: string | null
+  niveau_gnr_depart: number | null
+  quantite_abrasif_depart: number | null
+  heure_chargement: string | null
+  created_at: string
+  equipements?: Equipement
+}
+
+export interface SessionSableuse {
+  id: string
+  installation_equipement_id: string
+  debut: string
+  fin: string | null
+  duree_secondes: number | null
+  source: 'esp32' | 'manuel'
+  micro_coupures: number
+  created_at: string
+}
+
+export interface AlerteInstallation {
+  id: string
+  installation_id: string
+  equipement_id: string | null
+  type: string
+  message: string
+  niveau: 'info' | 'warning' | 'danger'
+  acquittee: boolean
+  created_at: string
+}
+
+export interface RechargeAbrasif {
+  id: string
+  installation_id: string
+  installation_equipement_id: string
+  kg_ajoutes: number
+  note: string | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface PleinGNR {
+  id: string
+  installation_id: string
+  installation_equipement_id: string
+  litres_ajoutes: number
+  note: string | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface AnomalieMateriel {
+  id: string
+  installation_id: string
+  installation_equipement_id: string | null
+  type: 'bouchage' | 'fuite' | 'pression_faible' | 'arret_inopiné' | 'seau_plein' | 'autre'
+  description: string | null
+  severite: 'faible' | 'moyenne' | 'critique'
+  statut: 'ouverte' | 'traitee'
+  created_by: string | null
+  created_at: string
+  resolved_at: string | null
+  resolved_by: string | null
+}
+
+export type BlocageType =
+  | 'acces_refuse'
+  | 'chaudronnerie'
+  | 'hygrometrie'
+  | 'ventilation'
+  | 'echafaudage'
+  | 'materiel'
+  | 'autre'
+
+export const BLOCAGE_LABELS: Record<BlocageType, string> = {
+  acces_refuse:  'Accès refusé (armateur / site)',
+  chaudronnerie: 'Chaudronnerie / soudure non terminée',
+  hygrometrie:   'Hygrométrie hors plage',
+  ventilation:   'Ventilation insuffisante',
+  echafaudage:   'Échafaudage non conforme',
+  materiel:      'Matériel manquant',
+  autre:         'Autre',
+}
+
+export interface Blocage {
+  id: string
+  worksite_id: string
+  type: BlocageType
+  description: string | null
+  started_at: string
+  resolved_at: string | null
+  reported_by: string | null
+  resolved_by: string | null
+  created_at: string
 }
 
 export interface JournalEntry {

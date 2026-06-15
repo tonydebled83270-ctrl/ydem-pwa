@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
+import { OPERATION_LABELS, type OperationType } from '@/types'
 import type { Worksite } from '@/types'
-import { Plus, Loader, ChevronRight, Clock, CheckCircle } from 'lucide-react'
+import { Plus, Loader, ChevronRight, Clock, CheckCircle, Package, AlertTriangle } from 'lucide-react'
 
 /* ── helpers ── */
 function computeActualHours(entries: { clock_in: string; clock_out: string | null; pause_min: number | null }[]): number {
@@ -36,6 +37,14 @@ function heuresVoyant(planned: number, actual: number): Voyant {
   return 'rouge'
 }
 
+function consommablesVoyant(planned: number, extra: number): Voyant {
+  if (planned <= 0) return 'neutre'
+  const ratio = extra / planned
+  if (ratio <= 0)    return 'vert'
+  if (ratio <= 0.15) return 'orange'
+  return 'rouge'
+}
+
 const VOYANT_CFG: Record<Voyant, { dot: string; bg: string; label: string }> = {
   vert:   { dot: '#16a34a', bg: '#dcfce7', label: 'Dans les temps' },
   orange: { dot: '#ea580c', bg: '#fff7ed', label: 'Léger dépassement' },
@@ -56,11 +65,16 @@ const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
 }
 
 /* ── types ── */
+interface OpOverrun { label: string; ecart: number; pct: number }
+
 interface WorksiteKPI extends Worksite {
-  nbTerminees:   number
-  nbTotal:       number
-  totalPlanned:  number
-  totalActual:   number
+  nbTerminees:        number
+  nbTotal:            number
+  totalPlanned:       number
+  totalActual:        number
+  consomVoyant:       Voyant
+  worstOverruns:      OpOverrun[]
+  nbReservesCrit:     number
 }
 
 /* ── page ── */
@@ -68,6 +82,7 @@ export default function VueEnsemblePage() {
   const navigate = useNavigate()
   const [chantiers, setChantiers] = useState<WorksiteKPI[]>([])
   const [loading,   setLoading]   = useState(true)
+  const [filtre,    setFiltre]    = useState<'tous' | 'en_cours' | 'termine'>('tous')
 
   useEffect(() => {
     async function load() {
@@ -81,29 +96,69 @@ export default function VueEnsemblePage() {
       const wsIds = ws.map(w => w.id)
 
       /* Une seule requête par type — bien plus rapide que N requêtes */
-      const [{ data: allOps }, { data: allTe }] = await Promise.all([
+      const [{ data: allOps }, { data: allTe }, { data: allConsPlanned }, { data: allConsVar }, { data: allResCrit }] = await Promise.all([
         supabase
           .from('operations')
-          .select('worksite_id, status, planned_hours')
+          .select('id, worksite_id, type, status, planned_hours')
           .in('worksite_id', wsIds),
         supabase
           .from('timeentries')
-          .select('worksite_id, clock_in, clock_out, pause_min')
+          .select('worksite_id, operation_id, clock_in, clock_out, pause_min')
           .in('worksite_id', wsIds),
+        supabase
+          .from('consumables_planned')
+          .select('worksite_id, qty_planned')
+          .in('worksite_id', wsIds),
+        supabase
+          .from('consumables_variances')
+          .select('worksite_id, qty_extra')
+          .in('worksite_id', wsIds),
+        supabase
+          .from('reserves')
+          .select('worksite_id')
+          .in('worksite_id', wsIds)
+          .eq('status', 'ouverte')
+          .eq('severity', 'critique'),
       ])
 
-      const opsByWs = groupBy(allOps ?? [], 'worksite_id')
-      const tesByWs = groupBy(allTe  ?? [], 'worksite_id')
+      const opsByWs         = groupBy(allOps         ?? [], 'worksite_id')
+      const tesByWs         = groupBy(allTe          ?? [], 'worksite_id')
+      const consPlannedByWs = groupBy(allConsPlanned ?? [], 'worksite_id')
+      const consVarByWs     = groupBy(allConsVar     ?? [], 'worksite_id')
+      const resCritByWs     = groupBy(allResCrit     ?? [], 'worksite_id')
 
       const enrichis: WorksiteKPI[] = ws.map(w => {
-        const ops  = opsByWs[w.id] ?? []
-        const tes  = tesByWs[w.id] ?? []
+        const ops         = opsByWs[w.id]         ?? []
+        const tes         = tesByWs[w.id]          ?? []
+        const consPlanned = consPlannedByWs[w.id]  ?? []
+        const consVar     = consVarByWs[w.id]      ?? []
+        const totalConsP  = consPlanned.reduce((s: number, c: any) => s + (Number(c.qty_planned) || 0), 0)
+        const totalConsE  = consVar.reduce((s: number, c: any)     => s + (Number(c.qty_extra)   || 0), 0)
+
+        /* Dépassements par étape */
+        const tesByOp = groupBy(tes as any[], 'operation_id')
+        const worstOverruns: OpOverrun[] = ops
+          .filter((o: any) => Number(o.planned_hours) > 0)
+          .map((o: any) => {
+            const actual  = computeActualHours(tesByOp[o.id] ?? [])
+            const planned = Number(o.planned_hours)
+            if (actual <= planned) return null
+            const ecart = Math.round((actual - planned) * 10) / 10
+            const pct   = Math.round(((actual - planned) / planned) * 100)
+            return { label: OPERATION_LABELS[o.type as OperationType] ?? o.type, ecart, pct }
+          })
+          .filter((x): x is OpOverrun => x !== null)
+          .sort((a, b) => b.pct - a.pct)
+
         return {
           ...w,
-          nbTerminees:  ops.filter(o => o.status === 'terminee').length,
-          nbTotal:      ops.length,
-          totalPlanned: ops.reduce((s: number, o: any) => s + (Number(o.planned_hours) || 0), 0),
-          totalActual:  computeActualHours(tes as any),
+          nbTerminees:    ops.filter(o => o.status === 'terminee').length,
+          nbTotal:        ops.length,
+          totalPlanned:   ops.reduce((s: number, o: any) => s + (Number(o.planned_hours) || 0), 0),
+          totalActual:    computeActualHours(tes as any),
+          consomVoyant:   consommablesVoyant(totalConsP, totalConsE),
+          worstOverruns,
+          nbReservesCrit: (resCritByWs[w.id] ?? []).length,
         } as WorksiteKPI
       })
 
@@ -149,6 +204,32 @@ export default function VueEnsemblePage() {
         </div>
       )}
 
+      {/* Filtre statut */}
+      {!loading && chantiers.length > 0 && (
+        <div style={{ display: 'flex', gap: '0.35rem', marginBottom: '0.75rem' }}>
+          {(['tous', 'en_cours', 'termine'] as const).map(f => {
+            const count = f === 'tous' ? chantiers.length : chantiers.filter(c => c.status === f).length
+            const active = filtre === f
+            return (
+              <button key={f} onClick={() => setFiltre(f)}
+                style={{
+                  flex: 1, padding: '0.5rem 0.25rem', border: '1.5px solid',
+                  borderRadius: '0.5rem', fontSize: '0.78rem', fontWeight: active ? 700 : 500,
+                  background: active ? 'var(--color-ydem)' : 'var(--color-surface)',
+                  color: active ? '#fff' : 'var(--color-texte-doux)',
+                  borderColor: active ? 'var(--color-ydem)' : 'var(--color-bordure)',
+                  cursor: 'pointer', lineHeight: 1.3,
+                }}>
+                {f === 'tous' ? 'Tous' : f === 'en_cours' ? 'En cours' : 'Terminés'}
+                <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: active ? '#fff' : 'var(--color-texte)' }}>
+                  {count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '3rem', color: 'var(--color-texte-doux)' }}>
           <Loader size={28} style={{ animation: 'spin 1s linear infinite' }} />
@@ -162,7 +243,7 @@ export default function VueEnsemblePage() {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {chantiers.map(c => {
+          {chantiers.filter(c => filtre === 'tous' || c.status === filtre).map(c => {
             const pct    = c.nbTotal > 0 ? Math.round((c.nbTerminees / c.nbTotal) * 100) : 0
             const vc     = VOYANT_CFG[heuresVoyant(c.totalPlanned, c.totalActual)]
             const sc     = STATUS_COLORS[c.status] ?? STATUS_COLORS.preparation
@@ -224,6 +305,26 @@ export default function VueEnsemblePage() {
                   )}
                 </div>
 
+                {/* Étapes en dépassement */}
+                {c.worstOverruns.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.45rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.68rem', color: '#92400e', flexShrink: 0 }}>⚠</span>
+                    {c.worstOverruns.slice(0, 3).map(o => (
+                      <span key={o.label} style={{
+                        fontSize: '0.68rem', fontWeight: 700, whiteSpace: 'nowrap',
+                        color: o.pct > 15 ? '#dc2626' : '#ea580c',
+                        background: o.pct > 15 ? '#fee2e2' : '#fff7ed',
+                        padding: '0.1rem 0.45rem', borderRadius: '3px',
+                      }}>
+                        {o.label} +{o.ecart}h
+                      </span>
+                    ))}
+                    {c.worstOverruns.length > 3 && (
+                      <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>+{c.worstOverruns.length - 3}</span>
+                    )}
+                  </div>
+                )}
+
                 {/* Barre progression opérations */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                   <CheckCircle size={13} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
@@ -234,6 +335,33 @@ export default function VueEnsemblePage() {
                     {c.nbTerminees}/{c.nbTotal} étapes
                   </span>
                 </div>
+
+                {/* Voyant consommables */}
+                {c.consomVoyant !== 'neutre' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.4rem' }}>
+                    <Package size={13} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
+                    <span style={{ fontSize: '0.78rem', color: 'var(--color-texte-doux)', flex: 1 }}>Consommables</span>
+                    <span style={{
+                      background: VOYANT_CFG[c.consomVoyant].bg,
+                      color: VOYANT_CFG[c.consomVoyant].dot,
+                      borderRadius: '999px', padding: '0.1rem 0.55rem',
+                      fontSize: '0.7rem', fontWeight: 700, whiteSpace: 'nowrap',
+                    }}>
+                      {c.consomVoyant === 'vert' ? 'Dans les temps' : c.consomVoyant === 'orange' ? 'Léger écart' : 'Dépassement'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Réserves critiques */}
+                {c.nbReservesCrit > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.4rem' }}>
+                    <AlertTriangle size={13} color="#dc2626" style={{ flexShrink: 0 }} />
+                    <span style={{ fontSize: '0.78rem', color: 'var(--color-texte-doux)', flex: 1 }}>Réserves critiques</span>
+                    <span style={{ background: '#fee2e2', color: '#dc2626', borderRadius: '999px', padding: '0.1rem 0.55rem', fontSize: '0.7rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {c.nbReservesCrit} ouverte{c.nbReservesCrit > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                )}
               </button>
             )
           })}

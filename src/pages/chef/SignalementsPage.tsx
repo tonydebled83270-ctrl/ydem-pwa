@@ -1,13 +1,20 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
-import type { Request } from '@/types'
-import { Info, AlertTriangle, ShieldAlert, CheckCircle, Loader, Package, Wrench } from 'lucide-react'
+import { useWorksite } from '@/hooks/useWorksite'
+import { useAuth } from '@/contexts/AuthContext'
+import type { Request, Blocage, BlocageType } from '@/types'
+import { BLOCAGE_LABELS } from '@/types'
+import { Info, AlertTriangle, ShieldAlert, CheckCircle, Loader, Package, Wrench, Unlock } from 'lucide-react'
 
 type Filtre = 'attente' | 'traite' | 'tous'
 
 interface RequestEnrichi extends Request {
   user_name?: string
   worksite_name?: string
+}
+
+interface BlocageEnrichi extends Blocage {
+  reporter_name?: string
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -25,48 +32,71 @@ const KIND_ICONS: Record<string, React.ReactNode> = {
 }
 
 const LEVEL_CFG: Record<number, { label: string; bg: string; color: string; border: string }> = {
-  1: { label: 'Niveau 1 — Info',    bg: '#e8f4fc', color: '#1e7aad', border: '#3FA0D6' },
-  2: { label: 'Niveau 2 — Blocage', bg: '#fff7ed', color: '#ea580c', border: '#fb923c' },
-  3: { label: 'URGENCE SÉCURITÉ',   bg: '#fee2e2', color: '#dc2626', border: '#dc2626' },
+  1: { label: 'Info / Besoin',    bg: '#e8f4fc', color: '#1e7aad', border: '#3FA0D6' },
+  2: { label: 'Blocage (ancien)', bg: '#fff7ed', color: '#ea580c', border: '#fb923c' },
+  3: { label: 'URGENCE SÉCURITÉ', bg: '#fee2e2', color: '#dc2626', border: '#dc2626' },
 }
 
 export default function SignalementsPage() {
-  const [requests, setRequests]  = useState<RequestEnrichi[]>([])
-  const [loading,  setLoading]   = useState(true)
-  const [filtre,   setFiltre]    = useState<Filtre>('attente')
-  const [handling, setHandling]  = useState<string | null>(null)
+  const { user }    = useAuth()
+  const { worksite } = useWorksite()
+
+  const [requests,  setRequests]  = useState<RequestEnrichi[]>([])
+  const [blocages,  setBlocages]  = useState<BlocageEnrichi[]>([])
+  const [loading,   setLoading]   = useState(true)
+  const [filtre,    setFiltre]    = useState<Filtre>('attente')
+  const [handling,  setHandling]  = useState<string | null>(null)
+  const [levering,  setLevering]  = useState<string | null>(null)
 
   async function load() {
     setLoading(true)
+
     const { data: reqs } = await supabase
       .from('requests')
       .select('*')
       .order('at', { ascending: false })
 
-    if (!reqs || reqs.length === 0) {
-      setRequests([]); setLoading(false); return
+    if (reqs && reqs.length > 0) {
+      const userIds = [...new Set(reqs.map(r => r.user_id))]
+      const wsIds   = [...new Set(reqs.map(r => r.worksite_id))]
+      const [{ data: users }, { data: ws }] = await Promise.all([
+        supabase.from('users').select('id, name').in('id', userIds),
+        supabase.from('worksites').select('id, name').in('id', wsIds),
+      ])
+      const uMap = Object.fromEntries((users ?? []).map(u => [u.id, u.name]))
+      const wMap = Object.fromEntries((ws ?? []).map(w => [w.id, w.name]))
+      setRequests(reqs.map(r => ({ ...r, user_name: uMap[r.user_id], worksite_name: wMap[r.worksite_id] })) as RequestEnrichi[])
+    } else {
+      setRequests([])
     }
 
-    const userIds = [...new Set(reqs.map(r => r.user_id))]
-    const wsIds   = [...new Set(reqs.map(r => r.worksite_id))]
+    if (worksite) {
+      const { data: blocs } = await supabase
+        .from('blocages')
+        .select('*')
+        .eq('worksite_id', worksite.id)
+        .is('resolved_at', null)
+        .order('started_at', { ascending: false })
 
-    const [{ data: users }, { data: ws }] = await Promise.all([
-      supabase.from('users').select('id, name').in('id', userIds),
-      supabase.from('worksites').select('id, name').in('id', wsIds),
-    ])
+      const blocRaw = (blocs ?? []) as Blocage[]
+      if (blocRaw.length > 0) {
+        const reporterIds = [...new Set(blocRaw.filter(b => b.reported_by).map(b => b.reported_by as string))]
+        const { data: reporters } = reporterIds.length > 0
+          ? await supabase.from('users').select('id, name').in('id', reporterIds)
+          : { data: [] }
+        const rMap = Object.fromEntries((reporters ?? []).map(u => [u.id, u.name]))
+        setBlocages(blocRaw.map(b => ({ ...b, reporter_name: b.reported_by ? rMap[b.reported_by] : undefined })))
+      } else {
+        setBlocages([])
+      }
+    } else {
+      setBlocages([])
+    }
 
-    const uMap = Object.fromEntries((users ?? []).map(u => [u.id, u.name]))
-    const wMap = Object.fromEntries((ws ?? []).map(w => [w.id, w.name]))
-
-    setRequests(reqs.map(r => ({
-      ...r,
-      user_name:     uMap[r.user_id],
-      worksite_name: wMap[r.worksite_id],
-    })) as RequestEnrichi[])
     setLoading(false)
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [worksite?.id])
 
   async function marquerTraite(id: string) {
     setHandling(id)
@@ -75,8 +105,19 @@ export default function SignalementsPage() {
     setHandling(null)
   }
 
-  const filtrées     = requests.filter(r =>
-    filtre === 'tous'   ? true :
+  async function leverBlocage(id: string) {
+    if (!user) return
+    setLevering(id)
+    await supabase.from('blocages').update({
+      resolved_at: new Date().toISOString(),
+      resolved_by: user.id,
+    }).eq('id', id)
+    setBlocages(prev => prev.filter(b => b.id !== id))
+    setLevering(null)
+  }
+
+  const filtrées  = requests.filter(r =>
+    filtre === 'tous'    ? true :
     filtre === 'attente' ? !r.handled :
     r.handled
   )
@@ -87,15 +128,60 @@ export default function SignalementsPage() {
     <div>
       <h1 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: '1rem' }}>Signalements</h1>
 
-      {/* Compteurs */}
+      {/* ── Blocages actifs ── */}
+      {!loading && blocages.length > 0 && (
+        <div style={{ marginBottom: '1.5rem' }}>
+          <h2 style={{ fontSize: '0.78rem', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <AlertTriangle size={14} /> Blocages actifs ({blocages.length})
+          </h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {blocages.map(b => (
+              <div key={b.id} className="card" style={{ border: '2px solid #dc2626', background: '#fff5f5' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                  <span style={{ fontWeight: 800, color: '#dc2626', fontSize: '0.95rem', flex: 1, marginRight: '0.5rem' }}>
+                    {BLOCAGE_LABELS[b.type as BlocageType] ?? b.type}
+                  </span>
+                  <span style={{ fontSize: '0.78rem', color: '#dc2626', fontWeight: 600, flexShrink: 0 }}>
+                    {new Date(b.started_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+
+                {b.description && (
+                  <p style={{ margin: '0 0 0.6rem', fontSize: '0.88rem', color: '#7f1d1d', lineHeight: 1.45, background: '#fee2e2', borderRadius: '0.45rem', padding: '0.5rem 0.7rem' }}>
+                    {b.description}
+                  </p>
+                )}
+
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: '#dc2626' }}>
+                  Signalé par <strong>{b.reporter_name ?? '—'}</strong>
+                  {' · '}
+                  {new Date(b.started_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
+                </p>
+
+                <button onClick={() => leverBlocage(b.id)} disabled={levering === b.id}
+                  style={{
+                    width: '100%', padding: '0.75rem', borderRadius: '0.65rem',
+                    background: '#16a34a', color: '#fff', border: 'none',
+                    fontSize: '0.95rem', fontWeight: 700, cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
+                  }}>
+                  {levering === b.id
+                    ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                    : <><Unlock size={18} /> Lever le blocage</>}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Compteurs signalements ── */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '1rem' }}>
         <div className="card" style={{ textAlign: 'center', padding: '0.85rem', background: nbAttente > 0 ? '#fee2e2' : undefined }}>
           <p style={{ margin: 0, fontSize: '1.8rem', fontWeight: 800, color: nbAttente > 0 ? '#dc2626' : '#6b7f8f' }}>
             {nbAttente}
           </p>
-          <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>
-            En attente
-          </p>
+          <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>En attente</p>
         </div>
         <div className="card" style={{ textAlign: 'center', padding: '0.85rem' }}>
           <p style={{ margin: 0, fontSize: '1.8rem', fontWeight: 800, color: '#16a34a' }}>{nbTraites}</p>
@@ -103,26 +189,23 @@ export default function SignalementsPage() {
         </div>
       </div>
 
-      {/* Filtres */}
+      {/* ── Filtres ── */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
         {([['attente', 'En attente'], ['traite', 'Traités'], ['tous', 'Tous']] as [Filtre, string][]).map(([f, label]) => (
-          <button
-            key={f}
-            onClick={() => setFiltre(f)}
+          <button key={f} onClick={() => setFiltre(f)}
             style={{
               flex: 1, padding: '0.55rem', borderRadius: '0.65rem', border: '1.5px solid',
               borderColor: filtre === f ? 'var(--color-ydem)' : 'var(--color-bordure)',
               background:  filtre === f ? 'var(--color-ydem-light)' : 'var(--color-fond)',
               color:       filtre === f ? 'var(--color-ydem-dark)' : 'var(--color-texte-doux)',
               fontSize: '0.85rem', fontWeight: filtre === f ? 700 : 400, cursor: 'pointer',
-            }}
-          >
+            }}>
             {label}
           </button>
         ))}
       </div>
 
-      {/* Liste */}
+      {/* ── Liste signalements ── */}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '3rem' }}>
           <Loader size={28} style={{ animation: 'spin 1s linear infinite', color: 'var(--color-texte-doux)' }} />
@@ -139,22 +222,11 @@ export default function SignalementsPage() {
           {filtrées.map(r => {
             const lc = LEVEL_CFG[r.level] ?? LEVEL_CFG[1]
             return (
-              <div
-                key={r.id}
-                className="card"
-                style={{
-                  border: `2px solid ${r.handled ? 'var(--color-bordure)' : lc.border}`,
-                  opacity: r.handled ? 0.75 : 1,
-                }}
-              >
-                {/* Badge niveau */}
+              <div key={r.id} className="card"
+                style={{ border: `2px solid ${r.handled ? 'var(--color-bordure)' : lc.border}`, opacity: r.handled ? 0.75 : 1 }}>
+
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
-                  <span style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                    background: lc.bg, color: lc.color,
-                    borderRadius: '999px', padding: '0.25rem 0.85rem',
-                    fontSize: '0.82rem', fontWeight: 800,
-                  }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: lc.bg, color: lc.color, borderRadius: '999px', padding: '0.25rem 0.85rem', fontSize: '0.82rem', fontWeight: 800 }}>
                     {r.level === 3 ? <ShieldAlert size={15} /> : r.level === 2 ? <AlertTriangle size={15} /> : <Info size={15} />}
                     {lc.label}
                   </span>
@@ -165,17 +237,11 @@ export default function SignalementsPage() {
                   )}
                 </div>
 
-                {/* Type + icône */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
-                  <span style={{ color: lc.color }}>
-                    {KIND_ICONS[r.kind]}
-                  </span>
-                  <span style={{ fontWeight: 700, fontSize: '1rem' }}>
-                    {KIND_LABELS[r.kind] ?? r.kind}
-                  </span>
+                  <span style={{ color: lc.color }}>{KIND_ICONS[r.kind]}</span>
+                  <span style={{ fontWeight: 700, fontSize: '1rem' }}>{KIND_LABELS[r.kind] ?? r.kind}</span>
                 </div>
 
-                {/* Contenu */}
                 {r.article && (
                   <div style={{ background: 'var(--color-fond)', borderRadius: '0.5rem', padding: '0.5rem 0.75rem', marginBottom: '0.5rem' }}>
                     <span style={{ fontSize: '0.85rem' }}>
@@ -191,7 +257,6 @@ export default function SignalementsPage() {
                   </div>
                 )}
 
-                {/* Méta */}
                 <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--color-texte-doux)' }}>
                   Par <strong>{r.user_name ?? '—'}</strong>
                   {r.worksite_name ? ` · ${r.worksite_name}` : ''}
@@ -201,18 +266,9 @@ export default function SignalementsPage() {
                   {new Date(r.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
                 </p>
 
-                {/* Bouton Traité */}
                 {!r.handled && (
-                  <button
-                    onClick={() => marquerTraite(r.id)}
-                    disabled={handling === r.id}
-                    style={{
-                      width: '100%', padding: '0.75rem', borderRadius: '0.65rem',
-                      background: '#16a34a', color: '#fff', border: 'none',
-                      fontSize: '0.95rem', fontWeight: 700, cursor: 'pointer',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                    }}
-                  >
+                  <button onClick={() => marquerTraite(r.id)} disabled={handling === r.id}
+                    style={{ width: '100%', padding: '0.75rem', borderRadius: '0.65rem', background: '#16a34a', color: '#fff', border: 'none', fontSize: '0.95rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                     {handling === r.id
                       ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
                       : <><CheckCircle size={18} /> Marquer comme traité</>}

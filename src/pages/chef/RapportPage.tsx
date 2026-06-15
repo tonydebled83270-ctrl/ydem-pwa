@@ -24,6 +24,15 @@ interface ReportRecord {
   locked: boolean
 }
 
+interface SuiviEditState {
+  opComments:          Record<string, string>
+  photoEnabled:        Record<string, boolean[]>
+  includeReserves:     boolean
+  includeSignalements: boolean
+  includeTolerie:      boolean
+  globalComment:       string
+}
+
 /* ── Constantes ─────────────────────────────────────────────── */
 
 const LEVEL_CFG: Record<number, { label: string; color: string; bg: string; icon: string }> = {
@@ -187,6 +196,7 @@ async function buildSuiviContent(worksite: any, operations: Operation[]) {
     },
     operations: opsContent,
     signalements: (requests ?? []).map((r: any) => ({ level: r.level, kind: r.kind, article: r.article, qty: r.qty, description: r.description, at: r.at, handled: r.handled })),
+    tolerie: (photos ?? []).filter((p: any) => ['tolerie_avant', 'tolerie_apres'].includes(p.type)).map((p: any) => ({ url: p.url, type: p.type, taken_at: p.taken_at, comment: p.comment ?? null })),
     reserves: (reserves ?? []).map((r: any) => ({ title: r.title, photo_url: r.photo_url, severity: r.severity, status: r.status, created_at: r.created_at, resolved_at: r.resolved_at })),
   }
 }
@@ -194,10 +204,16 @@ async function buildSuiviContent(worksite: any, operations: Operation[]) {
 /* ── Libellés lisibles des types de photo ───────────────────── */
 
 const PHOTO_TYPE_LABELS: Record<string, string> = {
+  avant_sablage:    'Avant sablage',
   sablage_surface:  'Surface sablée',
   sablage_rugosite: 'Rugosité mesurée',
+  detail_sablage:   'Détail sablage',
+  peinture_prep:    'Préparation zone',
   peinture_wft:     'Épaisseur WFT',
   peinture_zone:    'Zone peinte',
+  peinture_lot:     'Lot de peinture',
+  tolerie_avant:    'Tôlerie avant chaudronnerie',
+  tolerie_apres:    'Tôlerie après chaudronnerie',
   repli_dft:        'Épaisseur DFT',
   repli_zone:       'Zone livrée',
 }
@@ -463,7 +479,7 @@ ${pctGlobal != null ? `<div class="bar-bg"><div class="bar-fill ${barW > 100 ? '
 
 /* ── exportSuiviPDF (génère et ouvre directement) ───────────── */
 
-async function exportSuiviPDF(content: any) {
+async function exportSuiviPDF(content: any, editState?: SuiviEditState) {
   const logo = await getLogoDataUrl()
   const c    = content
   const av   = c.avancement ?? {}
@@ -472,6 +488,7 @@ async function exportSuiviPDF(content: any) {
   const allUrls: string[] = [
     ...(c.operations ?? []).flatMap((op: any) => (op.photos ?? []).map((p: any) => p.url)),
     ...(c.reserves ?? []).map((r: any) => r.photo_url),
+    ...(c.tolerie ?? []).map((p: any) => p.url),
   ]
   const imgMap = await fetchImagesAsBase64(allUrls)
 
@@ -500,15 +517,19 @@ async function exportSuiviPDF(content: any) {
     const periode = op.started_at
       ? `Du ${fmtShort(op.started_at)}${op.validated_at ? ' au ' + fmtShort(op.validated_at) : ' — en cours'}`
       : ''
-    const thumbs = (op.photos ?? []).filter((p: any) => p.url).map((p: any) => {
-      const src  = imgMap.get(p.url) || p.url
-      const lbl  = photoLabel(p.type ?? '')
-      const date = fmtPhotoDate(p.taken_at ?? null)
-      return `<div class="photo-item">
-        <img src="${src}" alt="${lbl}">
-        <div class="photo-cap"><strong>${lbl}</strong>${date ? `<br>${date}` : ''}</div>
-      </div>`
-    }).join('')
+    const thumbs = (op.photos ?? [])
+      .filter((_: any, i: number) => editState?.photoEnabled[op.type] == null || editState.photoEnabled[op.type][i] !== false)
+      .filter((p: any) => p.url)
+      .map((p: any) => {
+        const src  = imgMap.get(p.url) || p.url
+        const lbl  = photoLabel(p.type ?? '')
+        const date = fmtPhotoDate(p.taken_at ?? null)
+        return `<div class="photo-item">
+          <img src="${src}" alt="${lbl}">
+          <div class="photo-cap"><strong>${lbl}</strong>${date ? `<br>${date}` : ''}</div>
+        </div>`
+      }).join('')
+    const opComment = editState?.opComments[op.type] ?? ''
 
     return `<div style="margin-bottom:13pt;page-break-inside:avoid;border-left:2pt solid ${accentColor};padding-left:10pt">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4pt">
@@ -527,6 +548,7 @@ async function exportSuiviPDF(content: any) {
         ? `<div class="photo-grid">${thumbs}</div>`
         : `<div style="font-size:7.5pt;color:#94a3b8;font-style:italic;margin-top:3pt">Aucune photo enregistrée pour cette étape.</div>`
       }
+      ${opComment ? `<div style="margin-top:8pt;padding:7pt 10pt;background:#f8fafc;border-left:2pt solid #94a3b8;font-size:8.5pt;color:#1e293b;line-height:1.6">${opComment.replace(/\n/g, '<br>')}</div>` : ''}
       <div style="border-bottom:.5pt solid #f1f5f9;margin-top:11pt"></div>
     </div>`
   }).join('')
@@ -567,7 +589,18 @@ async function exportSuiviPDF(content: any) {
 
   const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
 <title>Rapport technique de suivi — ${c.worksite?.name ?? ''}</title>
-<style>${PDF_CSS}</style></head><body>
+<style>${PDF_CSS}
+.toolbar{position:fixed;top:0;left:0;right:0;z-index:999;background:#1e293b;color:#fff;padding:10px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-family:sans-serif;font-size:13px}
+.toolbar span{opacity:.75;font-size:12px}
+.toolbar button{background:#3FA0D6;color:#fff;border:none;padding:8px 18px;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer}
+.toolbar button:hover{background:#2d8cbf}
+@media print{.toolbar{display:none!important}body{padding-top:16mm!important}}
+body{padding-top:52px}
+</style></head><body>
+<div class="toolbar">
+  <span>Rapport technique de suivi — ${c.worksite?.name ?? ''}</span>
+  <button onclick="window.print()">🖨️ Imprimer / Enregistrer PDF</button>
+</div>
 
 <div class="doc-hdr">
   ${logo ? `<img class="doc-logo" src="${logo}" alt="Ydem">` : '<span style="font-size:18pt;font-style:italic;font-weight:900;color:#3FA0D6">Ydem</span>'}
@@ -607,7 +640,22 @@ ${pctGlobal != null ? `<div class="bar-bg"><div class="bar-fill ${barW > 100 ? '
 <div class="stl">Déroulement des opérations et photos de chantier</div>
 ${opBlocks}
 
-${allSig.length > 0 ? `
+${(editState?.includeTolerie !== false) && (c.tolerie ?? []).length > 0 ? (() => {
+  const avant = (c.tolerie as any[]).filter((p: any) => p.type === 'tolerie_avant')
+  const apres = (c.tolerie as any[]).filter((p: any) => p.type === 'tolerie_apres')
+  const renderGroup = (items: any[], title: string) => items.length === 0 ? '' : `
+    <div style="margin-bottom:10pt"><div style="font-size:7pt;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#64748b;margin-bottom:6pt">${title}</div>
+    <div class="photo-grid">${items.map((p: any) => {
+      const src = imgMap.get(p.url) || p.url
+      const date = fmtPhotoDate(p.taken_at ?? null)
+      const cap = p.comment ? `${p.comment}${date ? ' — ' + date : ''}` : date
+      return `<div class="photo-item"><img src="${src}"><div class="photo-cap">${cap}</div></div>`
+    }).join('')}</div></div>`
+  return `<div class="stl" style="border-color:#c084fc">Tôlerie — État avant et après chaudronnerie</div>
+${renderGroup(avant, 'Avant chaudronnerie')}${renderGroup(apres, 'Après chaudronnerie')}`
+})() : ''}
+
+${(editState?.includeSignalements !== false) && allSig.length > 0 ? `
 <div class="stl">Signalements — points bloquants et difficultés</div>
 <table class="sig">
   <thead><tr>
@@ -616,12 +664,16 @@ ${allSig.length > 0 ? `
   <tbody>${sigRows}</tbody>
 </table>` : ''}
 
-${(c.reserves ?? []).length > 0 ? `
+${(editState?.includeReserves !== false) && (c.reserves ?? []).length > 0 ? `
 <div class="stl">Réserves qualité</div>
 <p style="font-size:8pt;color:#64748b;margin-bottom:8pt;font-style:italic">
   Les réserves ci-dessous conditionnent la réception définitive.${hasResCritique ? ' Une ou plusieurs réserves critiques sont non levées.' : ''}
 </p>
 ${resBlocks}` : ''}
+
+${editState?.globalComment ? `
+<div class="stl">Observations générales</div>
+<div style="font-size:9pt;color:#1e293b;line-height:1.75;white-space:pre-line;padding:8pt 11pt;background:#f8fafc;border:.5pt solid #e2e8f0">${editState.globalComment}</div>` : ''}
 
 <div class="clause">
   <strong>Clause de non-garantie Ydem :</strong> Les défauts imputables à la préparation chaudronnière
@@ -640,10 +692,119 @@ ${resBlocks}` : ''}
   <span>Généré le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
 </div>
 
-<script>window.onload=function(){window.print()}</script>
 </body></html>`
 
   const win = window.open('', '_blank', 'width=860,height=750')
+  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
+  win.document.write(html)
+  win.document.close()
+}
+
+/* ── Rapport après sablage ──────────────────────────────────── */
+
+async function exportSablagePDF(worksite: any, operations: Operation[]) {
+  const sablageOp = operations.find((o: any) => o.type === 'sablage') ?? null
+
+  const [logo, { data: photos }, { data: entries }] = await Promise.all([
+    getLogoDataUrl(),
+    supabase.from('photos').select('*').eq('worksite_id', worksite.id).order('taken_at'),
+    sablageOp ? supabase.from('timeentries').select('*').eq('operation_id', sablageOp.id) : Promise.resolve({ data: [] }),
+  ])
+
+  const sablageH = sablageOp ? Math.round(computeHours(entries ?? []) * 10) / 10 : 0
+
+  const byType = (types: string[]) => (photos ?? []).filter((p: any) => types.includes(p.type))
+  const tolerieAvant  = byType(['tolerie_avant'])
+  const tolerieApres  = byType(['tolerie_apres'])
+  const avantSablage  = byType(['avant_sablage'])
+  const surfaces      = byType(['sablage_surface', 'detail_sablage'])
+  const rugosite      = byType(['sablage_rugosite'])
+
+  const allUrls = [...tolerieAvant, ...tolerieApres, ...avantSablage, ...surfaces, ...rugosite].map((p: any) => p.url)
+  const imgMap  = await fetchImagesAsBase64(allUrls)
+
+  const CSS_SABLAGE = `${PDF_CSS}
+.ph2{display:flex;flex-wrap:wrap;gap:10pt}
+.ph2-item{width:calc(50% - 5pt)}
+.ph2-item img{width:100%;height:155pt;object-fit:cover;display:block;border:.5pt solid #e2e8f0}
+.ph2-cap{font-size:7pt;color:#64748b;margin-top:3pt;line-height:1.4}
+.ph1-item{width:100%}
+.ph1-item img{width:100%;height:200pt;object-fit:cover;display:block;border:.5pt solid #e2e8f0}
+.sec-hdr{margin:14pt 0 8pt;padding-bottom:5pt;border-bottom:1.5pt solid #1e293b;display:flex;justify-content:space-between;align-items:baseline}
+.sec-title{font-size:10pt;font-weight:700;color:#1e293b}
+.sec-count{font-size:7.5pt;color:#64748b}
+.empty{font-size:8.5pt;color:#94a3b8;font-style:italic;margin:6pt 0 12pt}
+`
+
+  const renderSection = (title: string, items: any[], wide = false) => {
+    const cls = wide ? 'ph1-item' : 'ph2-item'
+    const grid = wide ? 'style=""' : 'class="ph2"'
+    const thumbs = items.map((p: any) => {
+      const src  = imgMap.get(p.url) || p.url
+      const date = fmtPhotoDate((p as any).taken_at ?? null)
+      const cap  = [(p as any).comment, date].filter(Boolean).join(' — ')
+      return `<div class="${cls}"><img src="${src}" alt="${photoLabel(p.type)}"><div class="ph2-cap"><strong>${photoLabel(p.type)}</strong>${cap ? `<br>${cap}` : ''}</div></div>`
+    }).join('')
+    return `<div class="sec-hdr"><span class="sec-title">${title}</span><span class="sec-count">${items.length} photo${items.length !== 1 ? 's' : ''}</span></div>
+${items.length > 0 ? `<div ${grid}>${thumbs}</div>` : '<p class="empty">Aucune photo pour cette section.</p>'}`
+  }
+
+  const sys = worksite.paint_system ? `${worksite.paint_system}${worksite.coats ? ` — ${worksite.coats} couche${worksite.coats > 1 ? 's' : ''}` : ''}` : '—'
+  const periode = sablageOp
+    ? [(sablageOp as any).started_at ? `Début : ${fmtPhotoDate((sablageOp as any).started_at)}` : null, (sablageOp as any).validated_at ? `Fin : ${fmtPhotoDate((sablageOp as any).validated_at)}` : null].filter(Boolean).join(' &nbsp;·&nbsp; ')
+    : ''
+
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<title>Rapport sablage — ${worksite.name ?? ''}</title>
+<style>${CSS_SABLAGE}</style></head><body>
+
+<div class="doc-hdr">
+  ${logo ? `<img class="doc-logo" src="${logo}" alt="Ydem">` : '<span style="font-size:18pt;font-style:italic;font-weight:900;color:#3FA0D6">Ydem</span>'}
+  <div class="doc-hdr-r">
+    <div class="doc-type">Rapport de préparation de surface</div>
+    <div class="doc-date">${fmtDate(new Date().toISOString())}</div>
+  </div>
+</div>
+
+<table class="info">
+  <tr>
+    <td style="width:50%"><span class="lbl">Chantier</span><span class="val">${worksite.name ?? '—'}</span></td>
+    <td><span class="lbl">Client</span><span class="val">${worksite.client ?? '—'}</span></td>
+  </tr>
+  <tr>
+    <td><span class="lbl">Lieu</span><span class="val">${worksite.location ?? '—'}</span></td>
+    <td><span class="lbl">Système de peinture</span><span class="val">${sys}</span></td>
+  </tr>
+  ${periode ? `<tr><td colspan="2"><span class="lbl">Opération sablage</span><span class="val">${periode}${sablageH > 0 ? ` &nbsp;·&nbsp; ${sablageH} h` : ''}</span></td></tr>` : ''}
+</table>
+
+${renderSection('Tôlerie — État avant chaudronnerie', tolerieAvant)}
+${renderSection('Tôlerie — État après chaudronnerie', tolerieApres)}
+${renderSection('Préparation surface — Avant sablage', avantSablage)}
+${renderSection('Sablage — Surfaces et détails', surfaces)}
+${renderSection('Contrôle rugosité', rugosite, true)}
+
+<div class="clause">
+  <strong>Clause de non-garantie Ydem :</strong> Les défauts imputables à la préparation chaudronnière
+  (soudures non parachevées, arêtes vives, grattons, zones non reprises) ou à des supports hors
+  spécifications ne peuvent être garantis par Ydem si les corrections requises n'ont pas été réalisées
+  préalablement à l'application du système de peinture.
+</div>
+
+<div class="val-block">
+  <span class="val-stamp val-draft">Document de traçabilité interne — préparation de surface</span>
+</div>
+
+<div class="doc-ftr">
+  <span>Ydem — Sablage · Peinture anticorrosion</span>
+  <span>${worksite.client ?? ''}</span>
+  <span>Généré le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+</div>
+
+<script>window.onload=function(){window.print()}</script>
+</body></html>`
+
+  const win = window.open('', '_blank', 'width=900,height=750')
   if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
   win.document.write(html)
   win.document.close()
@@ -719,6 +880,215 @@ function opLabel(op: Operation): string {
 
 function opDesc(op: Operation): string {
   return OP_DESCRIPTIONS[op.type] ?? ''
+}
+
+/* ── Composant SuiviEditor ──────────────────────────────────── */
+
+function SectionToggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer' }}>
+      <div
+        onClick={() => onChange(!checked)}
+        style={{
+          width: '42px', height: '24px', borderRadius: '12px', flexShrink: 0,
+          background: checked ? 'var(--color-ydem)' : '#e2e8f0',
+          position: 'relative', transition: 'background 0.2s', cursor: 'pointer',
+        }}
+      >
+        <div style={{
+          position: 'absolute', top: '2px', left: checked ? '20px' : '2px',
+          width: '20px', height: '20px', borderRadius: '50%',
+          background: '#fff', transition: 'left 0.2s',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+        }} />
+      </div>
+      <span style={{ fontSize: '0.88rem', fontWeight: 500, color: checked ? 'var(--color-texte)' : 'var(--color-texte-doux)' }}>
+        {label}
+      </span>
+    </label>
+  )
+}
+
+function SuiviEditor({ content, onBack }: { content: any; onBack: () => void }) {
+  const [opComments,          setOpComments]          = useState<Record<string, string>>({})
+  const [photoEnabled,        setPhotoEnabled]        = useState<Record<string, boolean[]>>(() => {
+    const init: Record<string, boolean[]> = {}
+    for (const op of (content.operations ?? [])) {
+      init[op.type] = (op.photos ?? []).map(() => true)
+    }
+    return init
+  })
+  const [includeReserves,     setIncludeReserves]     = useState(true)
+  const [includeSignalements, setIncludeSignalements] = useState(true)
+  const [includeTolerie,      setIncludeTolerie]      = useState(true)
+  const [globalComment,       setGlobalComment]       = useState('')
+  const [exporting,           setExporting]           = useState(false)
+
+  function togglePhoto(opType: string, idx: number) {
+    setPhotoEnabled(prev => {
+      const arr = [...(prev[opType] ?? [])]
+      arr[idx] = !arr[idx]
+      return { ...prev, [opType]: arr }
+    })
+  }
+
+  async function handleGenerate() {
+    setExporting(true)
+    try {
+      await exportSuiviPDF(content, { opComments, photoEnabled, includeReserves, includeSignalements, includeTolerie, globalComment })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const hasReserves     = (content.reserves     ?? []).length > 0
+  const hasSignalements = (content.signalements  ?? []).length > 0
+  const hasTolerie      = (content.tolerie       ?? []).length > 0
+
+  return (
+    <div style={{ paddingBottom: '3rem' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '1.25rem' }}>
+        <button onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.35rem 0.1rem', color: 'var(--color-texte-doux)', flexShrink: 0 }}>
+          <ChevronLeft size={22} />
+        </button>
+        <div>
+          <h1 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>Rapport technique — édition</h1>
+          <p style={{ margin: '0.15rem 0 0', fontSize: '0.78rem', color: 'var(--color-texte-doux)', lineHeight: 1.45 }}>
+            Sélectionne les photos, ajoute des commentaires, puis génère le PDF.
+          </p>
+        </div>
+      </div>
+
+      {/* Operations */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.25rem' }}>
+        {(content.operations ?? []).map((op: any, oi: number) => {
+          const photos  = op.photos ?? []
+          const enabled = photoEnabled[op.type] ?? photos.map(() => true)
+          const enabledCount = enabled.filter(Boolean).length
+          const done    = op.status === 'terminee', actif = op.status === 'en_cours'
+          const stColor = done ? '#15803d' : actif ? '#1d4ed8' : '#94a3b8'
+          const borderColor = done ? '#22c55e' : actif ? 'var(--color-ydem)' : '#e2e8f0'
+          const stLabel = done ? 'Terminé' : actif ? 'En cours' : 'À venir'
+
+          return (
+            <div key={op.type} className="card" style={{ border: `1.5px solid ${borderColor}`, padding: '0.9rem 1rem' }}>
+              {/* Op header */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-texte-doux)' }}>
+                  {String(oi + 1).padStart(2, '0')}
+                </span>
+                <span style={{ fontWeight: 700, fontSize: '0.95rem', flex: 1 }}>{op.label}</span>
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, color: stColor, background: stColor + '18', padding: '0.15rem 0.5rem', borderRadius: '4px' }}>
+                  {stLabel}
+                </span>
+              </div>
+
+              {/* Photos */}
+              {photos.length > 0 ? (
+                <div>
+                  <p style={{ margin: '0 0 0.5rem', fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Photos — {enabledCount}/{photos.length} sélectionnées
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    {photos.map((ph: any, pi: number) => {
+                      const on = enabled[pi] !== false
+                      return (
+                        <button
+                          key={pi}
+                          onClick={() => togglePhoto(op.type, pi)}
+                          style={{
+                            position: 'relative', padding: 0,
+                            border: `2px solid ${on ? 'var(--color-ydem)' : '#e2e8f0'}`,
+                            borderRadius: '6px', overflow: 'visible', cursor: 'pointer',
+                            background: 'none', flexShrink: 0, opacity: on ? 1 : 0.4,
+                          }}
+                        >
+                          <div style={{ borderRadius: '4px', overflow: 'hidden' }}>
+                            <img src={ph.url} alt={photoLabel(ph.type ?? '')}
+                              style={{ width: '76px', height: '76px', objectFit: 'cover', display: 'block' }}
+                            />
+                            <div style={{ padding: '2px 4px', fontSize: '0.58rem', color: '#64748b', maxWidth: '76px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', background: '#f8fafc', lineHeight: 1.35 }}>
+                              {photoLabel(ph.type ?? '')}
+                            </div>
+                          </div>
+                          <div style={{
+                            position: 'absolute', top: '-6px', right: '-6px',
+                            width: '20px', height: '20px', borderRadius: '50%',
+                            background: on ? 'var(--color-ydem)' : '#fff',
+                            border: `2px solid ${on ? 'var(--color-ydem)' : '#cbd5e1'}`,
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontSize: '11px', color: '#fff', fontWeight: 700,
+                            boxShadow: '0 1px 3px rgba(0,0,0,.15)',
+                          }}>
+                            {on ? '✓' : ''}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p style={{ margin: '0 0 0.5rem', fontSize: '0.78rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                  Aucune photo pour cette étape.
+                </p>
+              )}
+
+              {/* Comment */}
+              <div style={{ marginTop: '0.8rem' }}>
+                <label style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '0.3rem' }}>
+                  Commentaire (optionnel)
+                </label>
+                <textarea
+                  value={opComments[op.type] ?? ''}
+                  onChange={e => setOpComments(prev => ({ ...prev, [op.type]: e.target.value }))}
+                  placeholder="Observation sur cette étape…"
+                  rows={2}
+                  style={{ width: '100%', fontSize: '0.85rem', padding: '0.5rem 0.65rem', borderRadius: '0.45rem', border: '1.5px solid var(--color-bordure)', background: 'var(--color-fond)', color: 'var(--color-texte)', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Section toggles */}
+      {(hasReserves || hasSignalements || hasTolerie) && (
+        <div className="card" style={{ padding: '0.9rem 1rem', marginBottom: '1rem' }}>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            Sections à inclure dans le PDF
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+            {hasTolerie      && <SectionToggle checked={includeTolerie}      onChange={setIncludeTolerie}      label={`Tôlerie (${content.tolerie?.length ?? 0} photos)`} />}
+            {hasSignalements && <SectionToggle checked={includeSignalements} onChange={setIncludeSignalements} label={`Signalements (${content.signalements?.length ?? 0})`} />}
+            {hasReserves     && <SectionToggle checked={includeReserves}     onChange={setIncludeReserves}     label={`Réserves qualité (${content.reserves?.length ?? 0})`} />}
+          </div>
+        </div>
+      )}
+
+      {/* Global comment */}
+      <div className="card" style={{ padding: '0.9rem 1rem', marginBottom: '1.25rem' }}>
+        <label style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '0.4rem' }}>
+          Observations générales (optionnel)
+        </label>
+        <textarea
+          value={globalComment}
+          onChange={e => setGlobalComment(e.target.value)}
+          placeholder="Remarques générales sur le chantier, conditions météo, points d'attention…"
+          rows={3}
+          style={{ width: '100%', fontSize: '0.85rem', padding: '0.5rem 0.65rem', borderRadius: '0.45rem', border: '1.5px solid var(--color-bordure)', background: 'var(--color-fond)', color: 'var(--color-texte)', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }}
+        />
+      </div>
+
+      {/* Generate button */}
+      <button onClick={handleGenerate} disabled={exporting} className="btn btn-lg btn-full"
+        style={{ background: '#0f4c75', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+        {exporting ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Download size={18} />}
+        Générer le PDF
+      </button>
+      <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
+    </div>
+  )
 }
 
 /* ── Composant Planning ─────────────────────────────────────── */
@@ -1201,12 +1571,15 @@ export default function RapportPage() {
   const { worksite: hookWorksite, operations: hookOps, loading: wsLoading } = useWorksite()
   const { user } = useAuth()
 
-  const [reports,       setReports]       = useState<ReportRecord[]>([])
-  const [loadingList,   setLoadingList]   = useState(true)
-  const [currentReport, setCurrentReport] = useState<ReportRecord | null>(null)
-  const [generating,    setGenerating]    = useState(false)
-  const [genSuivi,      setGenSuivi]      = useState(false)
-  const [showPlanning,  setShowPlanning]  = useState(false)
+  const [reports,        setReports]        = useState<ReportRecord[]>([])
+  const [loadingList,    setLoadingList]    = useState(true)
+  const [currentReport,  setCurrentReport]  = useState<ReportRecord | null>(null)
+  const [generating,     setGenerating]     = useState(false)
+  const [genSuivi,       setGenSuivi]       = useState(false)
+  const [genSablage,     setGenSablage]     = useState(false)
+  const [showPlanning,   setShowPlanning]   = useState(false)
+  const [suiviContent,   setSuiviContent]   = useState<any | null>(null)
+  const [showSuiviEditor,setShowSuiviEditor]= useState(false)
 
   /* Sélecteur de chantier */
   const [allWorksites,  setAllWorksites]  = useState<Worksite[]>([])
@@ -1264,9 +1637,20 @@ export default function RapportPage() {
     setGenSuivi(true)
     try {
       const content = await buildSuiviContent(worksite, operations)
-      await exportSuiviPDF(content)
+      setSuiviContent(content)
+      setShowSuiviEditor(true)
     } finally {
       setGenSuivi(false)
+    }
+  }
+
+  async function genererSablage() {
+    if (!worksite) return
+    setGenSablage(true)
+    try {
+      await exportSablagePDF(worksite, operations)
+    } finally {
+      setGenSablage(false)
     }
   }
 
@@ -1279,6 +1663,10 @@ export default function RapportPage() {
 
   if (wsLoading) return <Spinner />
   if (!worksite)  return <EmptyCard />
+
+  if (showSuiviEditor && suiviContent) return (
+    <SuiviEditor content={suiviContent} onBack={() => { setShowSuiviEditor(false); setSuiviContent(null) }} />
+  )
 
   if (showPlanning) return (
     <PlanningView operations={operations} worksite={worksite} onBack={() => setShowPlanning(false)} />
@@ -1323,10 +1711,16 @@ export default function RapportPage() {
           Rapport d'avancement client
         </button>
 
-        <button className="btn btn-lg btn-full" onClick={genererSuivi} disabled={generating || genSuivi}
+        <button className="btn btn-lg btn-full" onClick={genererSuivi} disabled={generating || genSuivi || genSablage}
           style={{ background: '#0f4c75', color: '#fff', border: 'none' }}>
           {genSuivi ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <ClipboardList size={18} />}
           Rapport technique — photos, réserves, traçabilité (PDF)
+        </button>
+
+        <button className="btn btn-lg btn-full" onClick={genererSablage} disabled={generating || genSuivi || genSablage}
+          style={{ background: '#374151', color: '#fff', border: 'none' }}>
+          {genSablage ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Download size={18} />}
+          Rapport sablage — tôlerie, surfaces, rugosité (PDF)
         </button>
 
         <button className="btn btn-lg btn-full" onClick={() => generer('fin')} disabled={generating || genSuivi || !toutesTerminees}
