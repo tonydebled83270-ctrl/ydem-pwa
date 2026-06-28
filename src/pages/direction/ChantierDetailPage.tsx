@@ -311,7 +311,6 @@ export default function ChantierDetailPage() {
             const nbConformes = terminees.filter(b => b.voyant === 'vert' || b.voyant === 'neutre').length
             const nbAttention = terminees.filter(b => b.voyant === 'orange').length
             const nbDepasse   = terminees.filter(b => b.voyant === 'rouge').length
-            const hasCritical = nbDepasse > 0
 
             return (
               <div style={{ marginBottom: '0.75rem', background: 'var(--color-fond)', borderRadius: '0.65rem', overflow: 'hidden' }}>

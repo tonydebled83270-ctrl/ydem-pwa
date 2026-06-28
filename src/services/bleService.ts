@@ -13,8 +13,10 @@ const CHARACTERISTIC_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8'
 
 class BLEService {
   status: BLEStatus = 'disconnected'
-  private device: BluetoothDevice | null = null
-  private characteristic: BluetoothRemoteGATTCharacteristic | null = null
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private device: any = null
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private characteristic: any = null
   private handlers: BLEMessageHandler[] = []
   private statusHandlers: ((s: BLEStatus) => void)[] = []
 

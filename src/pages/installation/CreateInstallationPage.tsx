@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import type { Equipement, Worksite } from '@/types'
-import { ChevronLeft, Plus, X, Check, Loader, Wrench, Layers, Zap, Wind, ChevronDown } from 'lucide-react'
+import { ChevronLeft, Plus, X, Check, Loader, Wrench, Layers, Zap, Wind } from 'lucide-react'
 
 const TYPE_CFG: Record<string, { label: string; color: string; Icon: any }> = {
   compresseur:    { label: 'Compresseur',   color: '#3b82f6', Icon: Zap    },
