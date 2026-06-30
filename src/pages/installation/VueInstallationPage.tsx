@@ -5,12 +5,9 @@ import { supabase } from '@/lib/supabase'
 import { useInstallation } from '@/hooks/useInstallation'
 import {
   AlertTriangle, Bell, RefreshCw, Plus, Play, Square,
-  LayoutGrid, Layers, Wind, History, FileText, Package,
-  Settings, ChevronRight, HardHat, MapPin, User,
   Clock, Droplets, Zap, Wifi, Loader, X, Check,
   Fuel, Droplet, LogOut,
 } from 'lucide-react'
-import logoYdem from '@/assets/logo-ydem.png'
 
 /* ═══════════════════════════ TYPES ═══════════════════════════ */
 type SbStatus = 'running' | 'stopped' | 'paused'
@@ -82,59 +79,6 @@ function ActionBtn({ onClick, color, icon: Icon, label }: {
   )
 }
 
-/* ── Sidebar ── */
-function Sidebar({ navigate, site, userName }: { navigate: (p: string) => void; site: string; userName?: string }) {
-  const nav = [
-    { Icon: LayoutGrid,    l: "Vue d'ensemble",  p: '/chef/installation/vue',  on: true,  soon: false },
-    { Icon: Layers,        l: 'Trémies',         p: '',                        on: false, soon: true  },
-    { Icon: Wind,          l: 'Chaînes sablage', p: '',                        on: false, soon: true  },
-    { Icon: Package,       l: 'Consommables',    p: '/chef/consommables',      on: false, soon: false },
-    { Icon: History,       l: 'Historique',      p: '',                        on: false, soon: true  },
-    { Icon: AlertTriangle, l: 'Alertes',         p: '',                        on: false, soon: true  },
-    { Icon: FileText,      l: 'Rapports',        p: '/chef/rapport',           on: false, soon: false },
-    { Icon: Settings,      l: 'Paramètres',      p: '/chef/installation/parc', on: false, soon: false },
-  ]
-  return (
-    <aside style={{ width: 192, flexShrink: 0, background: '#1a3050', display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ padding: '14px 16px 12px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-        <img src={logoYdem} alt="Ydem" style={{ height: 30, objectFit: 'contain', filter: 'brightness(0) invert(1)' }} />
-      </div>
-      <nav style={{ flex: 1, paddingTop: 6 }}>
-        {nav.map(({ Icon, l, p, on, soon }) => (
-          <button key={l}
-            onClick={() => !soon && p && navigate(p)}
-            disabled={soon}
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', background: on ? 'rgba(63,160,214,0.15)' : 'transparent', border: 'none', boxShadow: on ? 'inset 3px 0 0 #3FA0D6' : 'none', color: on ? '#7dd3f8' : soon ? '#4a5f75' : '#8ea5bf', fontSize: '0.79rem', fontWeight: on ? 700 : 400, cursor: soon ? 'default' : 'pointer', textAlign: 'left', opacity: soon ? 0.6 : 1 }}>
-            <Icon size={13} style={{ flexShrink: 0 }} />
-            <span style={{ flex: 1 }}>{l}</span>
-            {soon && <span style={{ fontSize: '0.54rem', fontWeight: 700, color: '#4a5f75', background: 'rgba(255,255,255,0.06)', borderRadius: 3, padding: '1px 4px', flexShrink: 0 }}>bientôt</span>}
-          </button>
-        ))}
-      </nav>
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', padding: '10px 14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
-          <MapPin size={10} color="#3FA0D6" />
-          <span style={{ fontSize: '0.6rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>Site actif</span>
-        </div>
-        <button onClick={() => navigate('/chef/chantier')} style={{ width: '100%', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, color: '#94a3b8', fontSize: '0.76rem', padding: 0 }}>
-          <HardHat size={12} style={{ flexShrink: 0 }} />
-          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site}</span>
-          <ChevronRight size={11} />
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-          <div style={{ width: 26, height: 26, borderRadius: '50%', background: '#3FA0D6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <User size={13} color="#fff" />
-          </div>
-          <div>
-            <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 600, color: '#cbd5e1' }}>Chef d'équipe</p>
-            {userName && <p style={{ margin: 0, fontSize: '0.62rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>{userName}</p>}
-          </div>
-        </div>
-      </div>
-    </aside>
-  )
-}
-
 /* ── Panel stats droite ── */
 function StatsPanel({ nbActive, total, alertesCount, navigate, isDemo, debitTotal, gnrPct, sessionH, onCloture, anyActive }: {
   nbActive: number; total: number; alertesCount: number; navigate: (p: string) => void
@@ -142,7 +86,7 @@ function StatsPanel({ nbActive, total, alertesCount, navigate, isDemo, debitTota
   onCloture: () => void; anyActive: boolean
 }) {
   return (
-    <aside style={{ width: 196, flexShrink: 0, background: '#f8fafc', borderLeft: '1px solid #e2e8f0', padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
+    <aside style={{ width: 196, flexShrink: 0, background: '#f8fafc', borderLeft: '1px solid #e2e8f0', padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 10, position: 'sticky', top: 0, alignSelf: 'flex-start', maxHeight: 'calc(100svh - 130px)', overflowY: 'auto' }}>
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 14px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
         <p style={{ margin: '0 0 4px', fontSize: '0.61rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>Sableuses actives</p>
         <p style={{ margin: 0, fontSize: '2.6rem', fontWeight: 900, lineHeight: 1, color: nbActive > 0 ? '#3FA0D6' : '#cbd5e1' }}>
@@ -493,7 +437,7 @@ export default function VueInstallationPage() {
 
   /* ── Chargement ── */
   if (inst.loading) return (
-    <div style={{ minHeight: '100svh', background: '#f0f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 12 }}>
+    <div style={{ minHeight: '60vh', background: '#f0f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 12 }}>
       <Loader size={28} color="#3FA0D6" style={{ animation: 'spin 1s linear infinite' }} />
       <p style={{ margin: 0, fontSize: '0.85rem', color: '#94a3b8' }}>Chargement…</p>
       <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
@@ -501,11 +445,9 @@ export default function VueInstallationPage() {
   )
 
   return (
-    <div style={{ display: 'flex', height: '100svh', background: '#f0f5f9', overflow: 'hidden', fontFamily: 'system-ui,-apple-system,sans-serif' }}>
+    <div style={{ background: '#f0f5f9', fontFamily: 'system-ui,-apple-system,sans-serif', margin: '-1rem', minHeight: 'calc(100% + 2rem)' }}>
 
-      <Sidebar navigate={navigate} site={siteName} userName={user?.name} />
-
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
 
         {/* Header */}
         <header style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '10px 20px', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
@@ -572,10 +514,10 @@ export default function VueInstallationPage() {
           </div>
         )}
 
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start' }}>
 
           {/* ═════════════ CONTENU PRINCIPAL ═════════════ */}
-          <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px 36px' }}>
+          <div style={{ flex: 1, padding: '18px 16px 36px', minWidth: 0 }}>
 
             {alerts.length > 0 && (
               <div id="install-alerts" style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
