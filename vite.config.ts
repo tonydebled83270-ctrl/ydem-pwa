@@ -15,26 +15,32 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['logo-ydem.png'],
+      includeAssets: ['logo-ydem.png', 'icon-192.png', 'icon-512.png'],
       manifest: {
         name: 'Ydem — Carnet de chantier',
         short_name: 'Ydem',
         description: 'Gestion de chantier sablage et peinture anticorrosion',
         theme_color: '#3FA0D6',
-        background_color: '#ffffff',
+        background_color: '#3FA0D6',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
         icons: [
           {
-            src: '/logo-ydem.png',
-            sizes: '699x365',
+            src: '/icon-192.png',
+            sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/logo-ydem.png',
-            sizes: '699x365',
+            src: '/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/icon-512.png',
+            sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
           },
