@@ -125,6 +125,30 @@ export default function LoginPage() {
         </div>
       </form>
 
+      {/* Codes de test — À SUPPRIMER EN PRODUCTION */}
+      <div style={{ marginTop: '2rem', width: '100%', maxWidth: '400px', background: '#fef9c3', border: '1px solid #fde047', borderRadius: '0.75rem', padding: '1rem', fontSize: '0.85rem' }}>
+        <p style={{ fontWeight: 700, margin: '0 0 0.5rem', color: '#713f12' }}>Comptes de test</p>
+        {[
+          { label: 'Admin',     email: 'admin@ydem.fr',     pwd: 'Ydem2024!' },
+          { label: 'Chef',      email: 'chef@ydem.fr',      pwd: 'Ydem2024!' },
+          { label: 'Direction', email: 'direction@ydem.fr', pwd: 'Ydem2024!' },
+          { label: 'Opérateur 1', email: 'op1@ydem.fr',    pwd: 'Ydem2024!' },
+          { label: 'Opérateur 2', email: 'op2@ydem.fr',    pwd: 'Ydem2024!' },
+        ].map(u => (
+          <div key={u.email} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.3rem 0', borderTop: '1px solid #fde047' }}>
+            <span style={{ fontWeight: 600, color: '#92400e', minWidth: '90px' }}>{u.label}</span>
+            <button
+              type="button"
+              style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: '#1e40af', textDecoration: 'underline', fontSize: '0.83rem', padding: 0 }}
+              onClick={() => { setEmail(u.email); setPassword(u.pwd) }}
+            >
+              {u.email}
+            </button>
+          </div>
+        ))}
+        <p style={{ margin: '0.5rem 0 0', color: '#713f12' }}>Mot de passe : <strong>Ydem2024!</strong> — Cliquer sur un email pour le remplir</p>
+      </div>
+
     </div>
   )
 }
