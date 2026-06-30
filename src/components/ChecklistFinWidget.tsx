@@ -92,9 +92,11 @@ export default function ChecklistFinWidget({
    * Pendant le chargement on reste à false pour ne pas débloquer trop tôt.
    */
   const tousOk = !loading && (
-    !template
-      ? true                                       // pas de template → rien à vérifier
-      : nbBloquants === 0 || nbOk === nbBloquants  // 0 bloquants ou tous cochés
+    isCustomMode
+      ? nbBloquants === 0 || nbOk === nbBloquants   // mode custom : items embarqués
+      : !template
+      ? true                                         // pas de template standard → rien à vérifier
+      : nbBloquants === 0 || nbOk === nbBloquants    // template standard
   )
 
   /* Informe le parent dès que l'état change */
@@ -110,25 +112,26 @@ export default function ChecklistFinWidget({
   }
 
   async function enregistrer() {
-    if (!user || !templateId) return
+    if (!user) return
+    if (!isCustomMode && !templateId) return
     setSaving(true); setErreur('')
 
     if (instance) {
       const patch: Record<string, unknown> = { checked_items: checked }
       if (isChef) patch.verified_by_chef = user.id
       const { error } = await supabase.from('checklist_instances').update(patch).eq('id', instance.id)
-      if (error) { setErreur("Erreur d’enregistrement."); setSaving(false); return }
+      if (error) { setErreur("Erreur d'enregistrement."); setSaving(false); return }
     } else {
       const { data, error } = await supabase.from('checklist_instances')
         .insert({
           operation_id:  operationId,
-          template_id:   templateId,
+          template_id:   templateId ?? null,
           checked_items: checked,
           checked_by:    user.id,
           ...(isChef ? { verified_by_chef: user.id } : {}),
         })
         .select().single()
-      if (error) { setErreur("Erreur d’enregistrement."); setSaving(false); return }
+      if (error) { setErreur("Erreur d'enregistrement."); setSaving(false); return }
       setInstance(data as ChecklistInstance)
     }
 
@@ -142,9 +145,9 @@ export default function ChecklistFinWidget({
     </div>
   )
 
-  if (!template) return (
+  if (!isCustomMode && !template) return (
     <div style={{ padding: '0.75rem', background: '#fef9c3', borderRadius: '0.65rem', fontSize: '0.85rem', color: '#713f12' }}>
-      Template introuvable — relance le script seed.sql dans Supabase (section 5).
+      Aucune checklist configurée pour cette opération. Contacte ton responsable.
     </div>
   )
 

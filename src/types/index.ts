@@ -294,7 +294,8 @@ export interface InstallationEquipement {
   id: string
   installation_id: string
   equipement_id: string
-  equipement_parent_id: string | null
+  compresseur_ie_id: string | null
+  tremie_ie_id: string | null
   niveau_gnr_depart: number | null
   quantite_abrasif_depart: number | null
   heure_chargement: string | null

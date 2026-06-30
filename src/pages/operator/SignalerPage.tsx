@@ -41,7 +41,7 @@ export default function SignalerPage() {
     setSaving(false)
     if (error) { setErreur("Impossible d'envoyer. Réessaie."); return }
     setOk(true)
-    setTimeout(() => { setOk(false); reset() }, 2500)
+    setTimeout(() => { setOk(false); reset() }, 4000)
   }
 
   if (ok) return (
@@ -52,11 +52,20 @@ export default function SignalerPage() {
     </div>
   )
 
+  if (!worksite) return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '50vh', gap: '0.75rem', textAlign: 'center', padding: '2rem' }}>
+      <p style={{ fontWeight: 700, fontSize: '1rem', margin: 0 }}>Aucun chantier actif</p>
+      <p style={{ color: 'var(--color-texte-doux)', fontSize: '0.85rem', margin: 0 }}>
+        Tu n'es pas encore affecté à un chantier. Demande à ton chef de t'affecter.
+      </p>
+    </div>
+  )
+
   return (
     <div>
       <h1 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: '0.25rem' }}>Signaler</h1>
       <p style={{ margin: '0 0 1.25rem', fontSize: '0.82rem', color: 'var(--color-texte-doux)', lineHeight: 1.4 }}>
-        Pour information ou besoin non urgent. Pour un blocage chantier, utilise le bouton <strong>Blocage</strong> en haut.
+        Pour information ou besoin non urgent. Pour stopper le chantier, utilise le bouton <strong>Arrêt</strong> en haut à droite.
       </p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>

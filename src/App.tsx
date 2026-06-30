@@ -19,10 +19,13 @@ import RapportPage from '@/pages/chef/RapportPage'
 import SignalementsPage from '@/pages/chef/SignalementsPage'
 import ConsommablesPage from '@/pages/chef/ConsommablesPage'
 
+import InstallationEntryPage  from '@/pages/installation/InstallationEntryPage'
 import VueInstallationPage    from '@/pages/installation/VueInstallationPage'
 import ParcMaterielPage        from '@/pages/installation/ParcMaterielPage'
 import CreateInstallationPage  from '@/pages/installation/CreateInstallationPage'
 import CompresseurPage         from '@/pages/installation/CompresseurPage'
+import DemarrageJourneePage    from '@/pages/installation/DemarrageJourneePage'
+import SuiviTerrainPage        from '@/pages/installation/SuiviTerrainPage'
 
 import GestionLayout from '@/layouts/GestionLayout'
 import VueEnsemblePage from '@/pages/direction/VueEnsemblePage'
@@ -135,6 +138,14 @@ function AppRoutes() {
         <Route path="consommables"  element={<ConsommablesPage />} />
         <Route path="rapport"       element={<RapportPage />} />
         <Route path="signalements"  element={<SignalementsPage />} />
+        <Route path="conteneur/:id" element={<ConteneurDetailPage />} />
+        <Route path="installation"                    element={<InstallationEntryPage />} />
+        <Route path="installation/vue"                element={<VueInstallationPage />} />
+        <Route path="installation/parc"               element={<ParcMaterielPage />} />
+        <Route path="installation/creer"              element={<CreateInstallationPage />} />
+        <Route path="installation/compresseur/:id"    element={<CompresseurPage />} />
+        <Route path="installation/demarrage"          element={<DemarrageJourneePage />} />
+        <Route path="installation/terrain"            element={<SuiviTerrainPage />} />
       </Route>
 
       {/* Routes direction */}
@@ -178,12 +189,6 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-
-      {/* Module Installation — plein écran, sans ChefLayout bottom nav */}
-      <Route path="/chef/installation" element={<ProtectedRoute roles={['chef','admin']}><VueInstallationPage /></ProtectedRoute>} />
-      <Route path="/chef/installation/parc" element={<ProtectedRoute roles={['chef','admin']}><ParcMaterielPage /></ProtectedRoute>} />
-      <Route path="/chef/installation/creer" element={<ProtectedRoute roles={['chef','admin']}><CreateInstallationPage /></ProtectedRoute>} />
-      <Route path="/chef/installation/compresseur/:id" element={<ProtectedRoute roles={['chef','admin']}><CompresseurPage /></ProtectedRoute>} />
 
       {/* Détail conteneur — accessible chef et direction, sans bottom nav */}
       <Route

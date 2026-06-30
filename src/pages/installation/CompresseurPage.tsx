@@ -48,7 +48,7 @@ export default function CompresseurPage() {
   const gnrColor = gnrPct > 30 ? '#16a34a' : gnrPct > 15 ? '#ea580c' : '#dc2626'
 
   /* Sableuses alimentées par ce compresseur */
-  const mes_sableuses = inst.sableuses.filter(sb => sb.equipement_parent_id === cmp.equipement_id)
+  const mes_sableuses = inst.sableuses.filter(sb => sb.compresseur_ie_id === cmp.id)
   const nbActives     = mes_sableuses.filter(sb => inst.isActive(sb.id)).length
 
   const eq = cmp.equipements

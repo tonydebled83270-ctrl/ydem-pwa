@@ -69,15 +69,7 @@ export default function ConsommablesSection({ worksiteId, operationId, canAddVar
     setEcarts(ec)
     setReappros(re)
 
-    /* Pré-remplit les champs avec la consommation actuelle */
-    const init: Record<string, string> = {}
-    const kinds = ['abrasif', 'petit', 'epi'] as const
-    for (const kind of kinds) {
-      const totalPl = pl.filter(x => x.kind === kind).reduce((s, x) => s + Number(x.qty_planned), 0)
-      const totalEc = ec.filter(x => x.kind === kind).reduce((s, x) => s + Number(x.qty_extra), 0)
-      if (totalPl > 0) init[kind] = String(totalPl + totalEc)
-    }
-    setLocalVal(init)
+    setLocalVal({})
     setLoading(false)
   }
 
@@ -89,22 +81,20 @@ export default function ConsommablesSection({ worksiteId, operationId, canAddVar
     const unit        = planned[0]?.unit ?? ''
     const totalEc     = ecarts.filter(e => e.kind === kind).reduce((s, e) => s + Number(e.qty_extra), 0)
     const totalReappro = reappros.filter(r => r.kind === kind).reduce((s, r) => s + Number(r.qty), 0)
+    const today       = new Date().toISOString().split('T')[0]
+    const todayEc     = ecarts.filter(e => e.kind === kind && (e.at ?? '').startsWith(today)).reduce((s, e) => s + Number(e.qty_extra), 0)
     const consumed    = totalPl + totalEc                   /* ce qui a été utilisé */
     const disponible  = totalPl + totalReappro              /* initial + livraisons */
     const restant     = disponible - consumed
     const voyant      = computeVoyant(totalPl, consumed)    /* vs plan initial */
     const ecartPct    = totalPl > 0 ? Math.round(((consumed - totalPl) / totalPl) * 100) : 0
-    return { planned, totalPl, unit, totalEc, totalReappro, consumed, disponible, restant, voyant, ecartPct }
+    return { planned, totalPl, unit, totalEc, totalReappro, todayEc, consumed, disponible, restant, voyant, ecartPct }
   }
 
   async function enregistrer(kind: 'abrasif' | 'petit' | 'epi') {
     if (!user) return
-    const newVal = parseFloat(localVal[kind] ?? '0')
-    if (isNaN(newVal) || newVal < 0) return
-
-    const d       = kindData(kind)
-    const delta   = newVal - d.consumed
-    if (delta === 0) return
+    const delta = parseFloat(localVal[kind] ?? '0')
+    if (isNaN(delta) || delta === 0) return
 
     setSaving(s => ({ ...s, [kind]: true }))
     await supabase.from('consumables_variances').insert({
@@ -112,11 +102,12 @@ export default function ConsommablesSection({ worksiteId, operationId, canAddVar
       operation_id: operationId ?? null,
       kind,
       qty_extra:    delta,
-      reason:       'Mise à jour consommation',
+      reason:       'Ajout consommation terrain',
       reported_by:  user.id,
     })
     setSaving(s => ({ ...s, [kind]: false }))
     setSaved(s => ({ ...s, [kind]: true }))
+    setLocalVal(v => ({ ...v, [kind]: '' }))
     await load()
     setTimeout(() => setSaved(s => ({ ...s, [kind]: false })), 2000)
   }
@@ -232,13 +223,21 @@ export default function ConsommablesSection({ worksiteId, operationId, canAddVar
             {canAddVariance && (
               <div style={{ padding: '0 1rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
 
-                {/* Mise à jour consommation */}
+                {/* Ajout de consommation (delta) */}
+                <div style={{ fontSize: '0.78rem', color: 'var(--color-texte-doux)', marginBottom: '0.1rem' }}>
+                  Déjà consommé : <strong style={{ color: 'var(--color-texte)' }}>{d.consumed} {d.unit}</strong>
+                  {d.todayEc > 0 && (
+                    <span style={{ marginLeft: '0.6rem', color: 'var(--color-ydem-dark)', fontWeight: 700 }}>
+                      · +{d.todayEc} {d.unit} aujourd'hui
+                    </span>
+                  )}
+                </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <label style={{ fontSize: '0.82rem', fontWeight: 600, whiteSpace: 'nowrap', color: 'var(--color-texte)' }}>
-                    Consommé total :
+                    Ajouter :
                   </label>
                   <input
-                    type="number" min="0" step="any"
+                    type="number" step="any" min="0.1" placeholder="0"
                     value={localVal[kind] ?? ''}
                     onChange={e => setLocalVal(v => ({ ...v, [kind]: e.target.value }))}
                     className="input"
@@ -247,20 +246,20 @@ export default function ConsommablesSection({ worksiteId, operationId, canAddVar
                   <span style={{ fontSize: '0.82rem', color: 'var(--color-texte-doux)', whiteSpace: 'nowrap' }}>{d.unit}</span>
                   <button
                     onClick={() => enregistrer(kind)}
-                    disabled={isSaving || localVal[kind] === String(d.consumed)}
+                    disabled={isSaving || !(parseFloat(localVal[kind] ?? '') > 0)}
                     style={{
                       background: isSaved ? '#16a34a' : 'var(--color-ydem)',
                       color: '#fff', border: 'none', borderRadius: '0.55rem',
                       padding: '0.5rem 0.85rem', fontSize: '0.82rem', fontWeight: 700,
-                      cursor: localVal[kind] === String(d.consumed) ? 'default' : 'pointer',
-                      opacity: localVal[kind] === String(d.consumed) ? 0.5 : 1,
+                      cursor: !(parseFloat(localVal[kind] ?? '') > 0) ? 'default' : 'pointer',
+                      opacity: !(parseFloat(localVal[kind] ?? '') > 0) ? 0.5 : 1,
                       display: 'flex', alignItems: 'center', gap: '0.35rem',
                       whiteSpace: 'nowrap', flexShrink: 0,
                     }}
                   >
                     {isSaving ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} />
                       : isSaved ? <><CheckCircle size={14} /> OK</>
-                      : 'Mettre à jour'}
+                      : 'Enregistrer'}
                   </button>
                 </div>
 

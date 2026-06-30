@@ -16,7 +16,7 @@ import logoYdem from '@/assets/logo-ydem.png'
 interface ReportRecord {
   id: string
   worksite_id: string
-  kind: 'avancement' | 'fin'
+  kind: 'avancement' | 'fin' | 'suivi'
   date: string
   content: Record<string, unknown>
   validated_by: string | null
@@ -68,10 +68,10 @@ function computeHours(entries: any[]): number {
   let total = 0
   for (const e of entries) {
     if (!e.clock_in || !e.clock_out) continue
-    const t1 = new Date(e.clock_in).getTime()
-    const t2 = new Date(e.clock_out).getTime()
-    if (isNaN(t1) || isNaN(t2) || t2 <= t1) continue
-    total += Math.max(0, (t2 - t1) / 3600000 - (e.pause_min ?? 0) / 60)
+    const [iH, iM] = (e.clock_in as string).split(':').map(Number)
+    const [oH, oM] = (e.clock_out as string).split(':').map(Number)
+    if (isNaN(iH) || isNaN(oH)) continue
+    total += Math.max(0, (oH * 60 + oM - iH * 60 - iM - (e.pause_min ?? 0)) / 60)
   }
   return total
 }
@@ -357,6 +357,8 @@ body{
 /* ── exportPDF (avancement / fin) ──────────────────────────── */
 
 async function exportPDF(report: ReportRecord) {
+  const win = window.open('about:blank', '_blank', 'width=860,height=700')
+  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
   const logo = await getLogoDataUrl()
   const c    = report.content as any
   const av   = c.avancement ?? {}
@@ -471,15 +473,15 @@ ${pctGlobal != null ? `<div class="bar-bg"><div class="bar-fill ${barW > 100 ? '
 <script>window.onload=function(){window.print()}</script>
 </body></html>`
 
-  const win = window.open('', '_blank', 'width=860,height=700')
-  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
-  win.document.write(html)
-  win.document.close()
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+  win.location.replace(URL.createObjectURL(blob))
 }
 
 /* ── exportSuiviPDF (génère et ouvre directement) ───────────── */
 
 async function exportSuiviPDF(content: any, editState?: SuiviEditState) {
+  const win = window.open('about:blank', '_blank', 'width=860,height=750')
+  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
   const logo = await getLogoDataUrl()
   const c    = content
   const av   = c.avancement ?? {}
@@ -694,15 +696,15 @@ ${editState?.globalComment ? `
 
 </body></html>`
 
-  const win = window.open('', '_blank', 'width=860,height=750')
-  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
-  win.document.write(html)
-  win.document.close()
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+  win.location.replace(URL.createObjectURL(blob))
 }
 
 /* ── Rapport après sablage ──────────────────────────────────── */
 
 async function exportSablagePDF(worksite: any, operations: Operation[]) {
+  const win = window.open('about:blank', '_blank', 'width=900,height=750')
+  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
   const sablageOp = operations.find((o: any) => o.type === 'sablage') ?? null
 
   const [logo, { data: photos }, { data: entries }] = await Promise.all([
@@ -804,10 +806,8 @@ ${renderSection('Contrôle rugosité', rugosite, true)}
 <script>window.onload=function(){window.print()}</script>
 </body></html>`
 
-  const win = window.open('', '_blank', 'width=900,height=750')
-  if (!win) { alert('Autorise les pop-ups pour exporter le PDF.'); return }
-  win.document.write(html)
-  win.document.close()
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+  win.location.replace(URL.createObjectURL(blob))
 }
 
 /* ────────────────────────────────────────────────────────────────
@@ -909,7 +909,7 @@ function SectionToggle({ checked, onChange, label }: { checked: boolean; onChang
   )
 }
 
-function SuiviEditor({ content, onBack }: { content: any; onBack: () => void }) {
+function SuiviEditor({ content, worksiteId, onBack, onSaved }: { content: any; worksiteId: string; onBack: () => void; onSaved?: (r: ReportRecord) => void }) {
   const [opComments,          setOpComments]          = useState<Record<string, string>>({})
   const [photoEnabled,        setPhotoEnabled]        = useState<Record<string, boolean[]>>(() => {
     const init: Record<string, boolean[]> = {}
@@ -935,6 +935,11 @@ function SuiviEditor({ content, onBack }: { content: any; onBack: () => void }) 
   async function handleGenerate() {
     setExporting(true)
     try {
+      const today = new Date().toISOString().split('T')[0]
+      const { data } = await supabase.from('reports')
+        .insert({ worksite_id: worksiteId, kind: 'suivi', date: today, content, locked: false })
+        .select().single()
+      if (data && onSaved) onSaved(data as ReportRecord)
       await exportSuiviPDF(content, { opComments, photoEnabled, includeReserves, includeSignalements, includeTolerie, globalComment })
     } finally {
       setExporting(false)
@@ -1665,7 +1670,12 @@ export default function RapportPage() {
   if (!worksite)  return <EmptyCard />
 
   if (showSuiviEditor && suiviContent) return (
-    <SuiviEditor content={suiviContent} onBack={() => { setShowSuiviEditor(false); setSuiviContent(null) }} />
+    <SuiviEditor
+      content={suiviContent}
+      worksiteId={worksite.id}
+      onBack={() => { setShowSuiviEditor(false); setSuiviContent(null) }}
+      onSaved={(r) => setReports(prev => [r, ...prev])}
+    />
   )
 
   if (showPlanning) return (
@@ -1743,18 +1753,19 @@ export default function RapportPage() {
             Rapports sauvegardés
           </p>
           {reports.map(r => (
-            <button key={r.id} className="card" onClick={() => setCurrentReport(r)}
+            <button key={r.id} className="card"
+              onClick={() => r.kind === 'suivi' ? exportSuiviPDF(r.content as any) : setCurrentReport(r)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', textAlign: 'left', cursor: 'pointer', width: '100%' }}>
-              <span style={{ fontSize: '1.25rem' }}>{r.kind === 'fin' ? '🏁' : '📊'}</span>
+              <span style={{ fontSize: '1.25rem' }}>{r.kind === 'fin' ? '🏁' : r.kind === 'suivi' ? '📋' : '📊'}</span>
               <div style={{ flex: 1 }}>
-                <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem', color: r.kind === 'fin' ? '#7c3aed' : 'var(--color-ydem)' }}>
-                  {r.kind === 'fin' ? 'Fin de chantier' : `Avancement — ${new Date(r.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`}
+                <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem', color: r.kind === 'fin' ? '#7c3aed' : r.kind === 'suivi' ? '#0f4c75' : 'var(--color-ydem)' }}>
+                  {r.kind === 'fin' ? 'Fin de chantier' : r.kind === 'suivi' ? `Rapport technique — ${new Date(r.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : `Avancement — ${new Date(r.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`}
                 </p>
                 <p style={{ margin: '0.1rem 0 0', fontSize: '0.78rem', color: 'var(--color-texte-doux)' }}>{fmtDate(r.date)}</p>
               </div>
-              {r.locked
+              {r.kind !== 'suivi' && (r.locked
                 ? <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.75rem', color: '#16a34a', fontWeight: 700 }}><Lock size={13} />Validé</span>
-                : <span style={{ fontSize: '0.75rem', color: '#ea580c', fontWeight: 700 }}>Brouillon</span>}
+                : <span style={{ fontSize: '0.75rem', color: '#ea580c', fontWeight: 700 }}>Brouillon</span>)}
               <ChevronRight size={16} color="var(--color-texte-doux)" />
             </button>
           ))}

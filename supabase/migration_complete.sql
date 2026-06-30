@@ -18,6 +18,11 @@
 
 create extension if not exists "uuid-ossp";
 
+-- Permissions de base sur le schéma public (indispensable après un reset)
+grant usage on schema public to anon, authenticated;
+alter default privileges in schema public grant all on tables    to anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated;
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- SECTION 1 — TABLES PRINCIPALES
 -- ═══════════════════════════════════════════════════════════════════════════

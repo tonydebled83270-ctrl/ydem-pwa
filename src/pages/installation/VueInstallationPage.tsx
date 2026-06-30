@@ -83,16 +83,16 @@ function ActionBtn({ onClick, color, icon: Icon, label }: {
 }
 
 /* ── Sidebar ── */
-function Sidebar({ navigate, site }: { navigate: (p: string) => void; site: string }) {
+function Sidebar({ navigate, site, userName }: { navigate: (p: string) => void; site: string; userName?: string }) {
   const nav = [
-    { Icon: LayoutGrid,    l: "Vue d'ensemble",  p: '/chef/installation',      on: true  },
-    { Icon: Layers,        l: 'Trémies',         p: '/chef/installation',      on: false },
-    { Icon: Wind,          l: 'Chaînes sablage', p: '/chef/installation',      on: false },
-    { Icon: Package,       l: 'Consommables',    p: '/chef/consommables',      on: false },
-    { Icon: History,       l: 'Historique',      p: '/chef/installation',      on: false },
-    { Icon: AlertTriangle, l: 'Alertes',         p: '/chef/installation',      on: false },
-    { Icon: FileText,      l: 'Rapports',        p: '/chef/rapport',           on: false },
-    { Icon: Settings,      l: 'Paramètres',      p: '/chef/installation/parc', on: false },
+    { Icon: LayoutGrid,    l: "Vue d'ensemble",  p: '/chef/installation/vue',  on: true,  soon: false },
+    { Icon: Layers,        l: 'Trémies',         p: '',                        on: false, soon: true  },
+    { Icon: Wind,          l: 'Chaînes sablage', p: '',                        on: false, soon: true  },
+    { Icon: Package,       l: 'Consommables',    p: '/chef/consommables',      on: false, soon: false },
+    { Icon: History,       l: 'Historique',      p: '',                        on: false, soon: true  },
+    { Icon: AlertTriangle, l: 'Alertes',         p: '',                        on: false, soon: true  },
+    { Icon: FileText,      l: 'Rapports',        p: '/chef/rapport',           on: false, soon: false },
+    { Icon: Settings,      l: 'Paramètres',      p: '/chef/installation/parc', on: false, soon: false },
   ]
   return (
     <aside style={{ width: 192, flexShrink: 0, background: '#1a3050', display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -100,9 +100,14 @@ function Sidebar({ navigate, site }: { navigate: (p: string) => void; site: stri
         <img src={logoYdem} alt="Ydem" style={{ height: 30, objectFit: 'contain', filter: 'brightness(0) invert(1)' }} />
       </div>
       <nav style={{ flex: 1, paddingTop: 6 }}>
-        {nav.map(({ Icon, l, p, on }) => (
-          <button key={l} onClick={() => navigate(p)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', background: on ? 'rgba(63,160,214,0.15)' : 'transparent', border: 'none', boxShadow: on ? 'inset 3px 0 0 #3FA0D6' : 'none', color: on ? '#7dd3f8' : '#8ea5bf', fontSize: '0.79rem', fontWeight: on ? 700 : 400, cursor: 'pointer', textAlign: 'left' }}>
-            <Icon size={13} style={{ flexShrink: 0 }} /><span style={{ flex: 1 }}>{l}</span>
+        {nav.map(({ Icon, l, p, on, soon }) => (
+          <button key={l}
+            onClick={() => !soon && p && navigate(p)}
+            disabled={soon}
+            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', background: on ? 'rgba(63,160,214,0.15)' : 'transparent', border: 'none', boxShadow: on ? 'inset 3px 0 0 #3FA0D6' : 'none', color: on ? '#7dd3f8' : soon ? '#4a5f75' : '#8ea5bf', fontSize: '0.79rem', fontWeight: on ? 700 : 400, cursor: soon ? 'default' : 'pointer', textAlign: 'left', opacity: soon ? 0.6 : 1 }}>
+            <Icon size={13} style={{ flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>{l}</span>
+            {soon && <span style={{ fontSize: '0.54rem', fontWeight: 700, color: '#4a5f75', background: 'rgba(255,255,255,0.06)', borderRadius: 3, padding: '1px 4px', flexShrink: 0 }}>bientôt</span>}
           </button>
         ))}
       </nav>
@@ -122,7 +127,7 @@ function Sidebar({ navigate, site }: { navigate: (p: string) => void; site: stri
           </div>
           <div>
             <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 600, color: '#cbd5e1' }}>Chef d'équipe</p>
-            <p style={{ margin: 0, fontSize: '0.62rem', color: '#64748b' }}>Zone A</p>
+            {userName && <p style={{ margin: 0, fontSize: '0.62rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>{userName}</p>}
           </div>
         </div>
       </div>
@@ -309,6 +314,7 @@ export default function VueInstallationPage() {
   const [modalAnoSev,  setModalAnoSev]  = useState('moyenne')
   const [saving,       setSaving]       = useState(false)
   const [toast,        setToast]        = useState<{ msg: string; ok: boolean } | null>(null)
+  const [journeeActive, setJourneeActive] = useState(false)
 
   function showToast(msg: string, ok = true) {
     setToast({ msg, ok })
@@ -334,6 +340,15 @@ export default function VueInstallationPage() {
 
   const inst = useInstallation(worksiteId)
   const isDemo = !inst.installation && !inst.loading
+
+  /* Vérifier si une journée est en cours aujourd'hui */
+  useEffect(() => {
+    if (!inst.installation) { setJourneeActive(false); return }
+    const today = new Date().toISOString().slice(0, 10)
+    supabase.from('journees_installation').select('id, heure_fin')
+      .eq('installation_id', inst.installation.id).eq('date', today).maybeSingle()
+      .then(({ data }) => { setJourneeActive(!!data && !data.heure_fin) })
+  }, [inst.installation?.id])
 
   /* ── État démo local ── */
   const [demoStatus, setDemoStatus] = useState<Record<string, boolean>>({ d1: true, d2: true, d3: true, d4: false })
@@ -488,7 +503,7 @@ export default function VueInstallationPage() {
   return (
     <div style={{ display: 'flex', height: '100svh', background: '#f0f5f9', overflow: 'hidden', fontFamily: 'system-ui,-apple-system,sans-serif' }}>
 
-      <Sidebar navigate={navigate} site={siteName} />
+      <Sidebar navigate={navigate} site={siteName} userName={user?.name} />
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
 
@@ -514,13 +529,48 @@ export default function VueInstallationPage() {
           <button title="Actualiser" onClick={() => inst.refresh()} style={{ background: 'none', border: 'none', cursor: 'pointer', lineHeight: 0, padding: 4 }}>
             <RefreshCw size={15} color="#94a3b8" />
           </button>
-          <button style={{ position: 'relative', background: 'none', border: 'none', cursor: 'pointer', lineHeight: 0, padding: 4 }}>
-            <Bell size={17} color="#94a3b8" />
+          <button
+            onClick={() => {
+              const el = document.getElementById('install-alerts')
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              else navigate('/chef/signalements')
+            }}
+            title={alertesCount > 0 ? `${alertesCount} alerte${alertesCount > 1 ? 's' : ''}` : 'Alertes'}
+            style={{ position: 'relative', background: 'none', border: 'none', cursor: 'pointer', lineHeight: 0, padding: 4 }}
+          >
+            <Bell size={17} color={alertesCount > 0 ? '#ef4444' : '#94a3b8'} />
             {alertesCount > 0 && (
               <span style={{ position: 'absolute', top: -1, right: -1, background: '#ef4444', color: '#fff', borderRadius: 999, fontSize: '0.5rem', fontWeight: 800, minWidth: '0.8rem', height: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{alertesCount}</span>
             )}
           </button>
         </header>
+
+        {/* Bandeau journée en cours */}
+        {journeeActive && (
+          <div style={{ background: '#f0fdf4', borderBottom: '1px solid #bbf7d0', padding: '8px 20px', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#16a34a', boxShadow: '0 0 0 3px rgba(22,163,74,0.25)', flexShrink: 0 }} />
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#166534', flex: 1 }}>
+              Journée en cours — suivi terrain actif
+            </span>
+            <button onClick={() => navigate('/chef/installation/terrain')}
+              style={{ display: 'flex', alignItems: 'center', gap: 5, background: '#16a34a', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 14px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              Aller au terrain →
+            </button>
+          </div>
+        )}
+
+        {/* Bandeau démarrage si installation active mais pas de journée */}
+        {!isDemo && !journeeActive && inst.installation && (
+          <div style={{ background: '#eff6ff', borderBottom: '1px solid #bfdbfe', padding: '8px 20px', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+            <span style={{ fontSize: '0.8rem', color: '#1e40af', flex: 1 }}>
+              Journée pas encore démarrée aujourd'hui.
+            </span>
+            <button onClick={() => navigate('/chef/installation/demarrage')}
+              style={{ display: 'flex', alignItems: 'center', gap: 5, background: '#3FA0D6', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 14px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              Démarrer la journée →
+            </button>
+          </div>
+        )}
 
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
 
@@ -528,7 +578,7 @@ export default function VueInstallationPage() {
           <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px 36px' }}>
 
             {alerts.length > 0 && (
-              <div style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div id="install-alerts" style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {alerts.map(a => (
                   <div key={a.id} style={{ background: a.level === 'danger' ? '#fef2f2' : '#fffbeb', border: `1px solid ${a.level === 'danger' ? '#fca5a5' : '#fde68a'}`, borderRadius: 10, padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <AlertTriangle size={14} color={a.level === 'danger' ? '#ef4444' : '#d97706'} />
@@ -660,7 +710,7 @@ export default function VueInstallationPage() {
                       <p style={{ margin: 0, fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>{compresseurNom}</p>
                       <p style={{ margin: '2px 0 0', fontSize: '0.68rem', color: '#94a3b8' }}>{nbActive} sableuse{nbActive !== 1 ? 's' : ''} active{nbActive !== 1 ? 's' : ''} · {gnrRate} L/h</p>
                     </div>
-                    <Badge status="running" />
+                    <Badge status={nbActive > 0 ? 'running' : 'stopped'} />
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>

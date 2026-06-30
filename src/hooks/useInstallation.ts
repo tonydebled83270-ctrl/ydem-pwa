@@ -212,7 +212,7 @@ export function useInstallation(worksiteId: string | null | undefined): Installa
     const totalPleins = pleinsGNR
       .filter(p => p.installation_equipement_id === cmpId)
       .reduce((s, p) => s + p.litres_ajoutes, 0)
-    const cmpSableuses = sableuses.filter(sb => sb.equipement_parent_id === cmp.equipement_id)
+    const cmpSableuses = sableuses.filter(sb => sb.compresseur_ie_id === cmp.id)
     const cmpSessions  = sessions.filter(s => cmpSableuses.some(sb => sb.id === s.installation_equipement_id))
     const consumed = calcGNRConsumed(cmpSessions, cmp.equipements)
     return Math.max(0, (cmp.niveau_gnr_depart ?? 0) + totalPleins - consumed)
@@ -221,7 +221,7 @@ export function useInstallation(worksiteId: string | null | undefined): Installa
   function gnrAutonomieH(cmpId: string): number | null {
     const cmp = compresseurs.find(c => c.id === cmpId)
     if (!cmp || !cmp.equipements) return null
-    const nbActives = activeSableuses.filter(sb => sb.equipement_parent_id === cmp.equipement_id).length
+    const nbActives = activeSableuses.filter(sb => sb.compresseur_ie_id === cmp.id).length
     const rate = gnrConsommationRate(cmp.equipements, nbActives)
     if (rate <= 0) return null
     return gnrLitresRestant(cmpId) / rate

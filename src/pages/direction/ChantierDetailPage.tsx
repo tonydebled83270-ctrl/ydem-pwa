@@ -6,19 +6,16 @@ import { OPERATION_LABELS, type OperationType, type Operation, type TimeEntry, t
 import ConsommablesSection from '@/components/ConsommablesSection'
 import { ChevronLeft, Loader, CheckCircle, Circle, AlertCircle, Pencil, Check, X } from 'lucide-react'
 
-function minutesToHours(min: number) {
-  return Math.round((min / 60) * 10) / 10
-}
-
 function computeActualHours(entries: TimeEntry[]): number {
-  return entries
-    .filter(e => e.clock_out)
-    .reduce((sum, e) => {
-      const t1 = new Date(e.clock_in).getTime()
-      const t2 = new Date(e.clock_out as string).getTime()
-      if (isNaN(t1) || isNaN(t2) || t2 <= t1) return sum
-      return sum + Math.max(0, minutesToHours((t2 - t1) / 60000 - (e.pause_min ?? 0)))
-    }, 0)
+  let total = 0
+  for (const e of entries) {
+    if (!e.clock_in || !e.clock_out) continue
+    const [iH, iM] = e.clock_in.split(':').map(Number)
+    const [oH, oM] = e.clock_out.split(':').map(Number)
+    if (isNaN(iH) || isNaN(oH)) continue
+    total += Math.max(0, (oH * 60 + oM - iH * 60 - iM - (e.pause_min ?? 0)) / 60)
+  }
+  return total
 }
 
 type Voyant = 'vert' | 'orange' | 'rouge' | 'neutre'

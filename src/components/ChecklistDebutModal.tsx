@@ -24,6 +24,9 @@ export default function ChecklistDebutModal({
   const { user } = useAuth()
   const [etape,    setEtape]    = useState<Etape>('choix')
   const [confine,  setConfine]  = useState(false)
+  const [lastType, setLastType] = useState<string | null>(() => {
+    try { return localStorage.getItem('ydem-checklist-type') } catch { return null }
+  })
   const [template, setTemplate] = useState<ChecklistTemplate | null>(null)
   const [items,    setItems]    = useState<ChecklistItem[]>([])
   const [checked,  setChecked]  = useState<Record<string, boolean>>({})
@@ -134,17 +137,19 @@ export default function ChecklistDebutModal({
             <button
               className="btn btn-lg btn-full"
               style={{ background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', border: '2px solid var(--color-ydem)', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center' }}
-              onClick={() => { setConfine(false); setEtape('checklist') }}
+              onClick={() => { try { localStorage.setItem('ydem-checklist-type', 'standard') } catch {} ; setLastType('standard'); setConfine(false); setEtape('checklist') }}
             >
               <Sun size={20} /> Standard
+              {lastType === 'standard' && <span style={{ fontSize: '0.7rem', fontWeight: 600, background: 'var(--color-ydem)', color: '#fff', borderRadius: '999px', padding: '0.05rem 0.5rem' }}>dernière fois</span>}
               {hasCustomStd && <span style={{ fontSize: '0.72rem', fontWeight: 400, opacity: 0.7 }}>(checklist personnalisée)</span>}
             </button>
             <button
               className="btn btn-lg btn-full"
               style={{ background: '#fff7ed', color: '#92400e', border: '2px solid #fb923c', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center' }}
-              onClick={() => { setConfine(true); setEtape('checklist') }}
+              onClick={() => { try { localStorage.setItem('ydem-checklist-type', 'confine') } catch {} ; setLastType('confine'); setConfine(true); setEtape('checklist') }}
             >
               <AlertOctagon size={20} /> Espace confiné
+              {lastType === 'confine' && <span style={{ fontSize: '0.7rem', fontWeight: 600, background: '#92400e', color: '#fff', borderRadius: '999px', padding: '0.05rem 0.5rem' }}>dernière fois</span>}
               {hasCustomConfine && <span style={{ fontSize: '0.72rem', fontWeight: 400, opacity: 0.7 }}>(checklist personnalisée)</span>}
             </button>
           </div>
@@ -158,9 +163,20 @@ export default function ChecklistDebutModal({
                 <Loader size={24} style={{ animation: 'spin 1s linear infinite', color: 'var(--color-texte-doux)' }} />
               </div>
             ) : items.length === 0 ? (
-              <p style={{ color: 'var(--color-texte-doux)', fontSize: '0.85rem' }}>
-                Checklist introuvable — relance le script seed.sql dans Supabase (section 5).
-              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: '0.65rem', padding: '0.75rem', fontSize: '0.85rem', color: '#713f12', lineHeight: 1.5 }}>
+                  Aucune checklist configurée pour ce type d'intervention. Tu peux démarrer — le chef peut mettre à jour la configuration.
+                </div>
+                <button
+                  className="btn btn-primary btn-lg btn-full"
+                  onClick={valider}
+                  disabled={saving}
+                >
+                  {saving
+                    ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                    : 'Continuer sans checklist'}
+                </button>
+              </div>
             ) : (
               <>
                 {confine && (
