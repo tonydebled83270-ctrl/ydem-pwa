@@ -1,10 +1,11 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { OPERATION_LABELS, PHOTOS_OBLIGATOIRES, type OperationType } from '@/types'
 import type { TimeEntry } from '@/types'
-import { Loader, Clock, CheckCircle, Tablet, ChevronDown, ChevronUp, Camera, ChevronRight } from 'lucide-react'
+import { Loader, Clock, CheckCircle, Tablet, ChevronDown, ChevronUp, Camera, ChevronRight, ClipboardList, X } from 'lucide-react'
+import ChecklistFinWidget from '@/components/ChecklistFinWidget'
 import { useNavigate } from 'react-router-dom'
 
 /* ─── Helpers ──────────────────────────────────────────────── */
@@ -156,39 +157,77 @@ function MesHeuresMois({ userId, worksiteId }: { userId: string; worksiteId: str
 /* ─── Page principale ──────────────────────────────────────── */
 
 export default function OperationPage() {
-  const { worksite, operations, loading: wsLoading } = useWorksite()
+  const { worksite, operations, loading: wsLoading, refresh: wsRefresh } = useWorksite()
   const { user } = useAuth()
 
   const [entry,           setEntry]           = useState<TimeEntry | null | undefined>(undefined)
   const [loading,         setLoading]         = useState(true)
   const [showHeures,      setShowHeures]      = useState(false)
+  const [showChecklist,   setShowChecklist]   = useState(false)
   const [checklistFaite,  setChecklistFaite]  = useState<boolean | null>(null)
   const [nbPhotosMq,      setNbPhotosMq]      = useState(0)
 
   const navigate  = useNavigate()
   const opEnCours = operations.find(o => o.status === 'en_cours') ?? null
+  const opForChecklist = opEnCours ?? (entry?.operation_id ? operations.find(o => o.id === entry.operation_id) ?? null : null)
+
+  const prevOpIdRef = useRef<string | null | undefined>(undefined)
+  const [nouvOp, setNouvOp] = useState<string | null>(null)
+
+  /* Détecte quand l'opération change (chef vient de valider) */
+  useEffect(() => {
+    if (wsLoading) return
+    const curId = opEnCours?.id ?? null
+    if (prevOpIdRef.current === undefined) {
+      prevOpIdRef.current = curId
+      return
+    }
+    if (prevOpIdRef.current !== curId && curId !== null) {
+      setNouvOp(opEnCours!.custom_label ?? OPERATION_LABELS[opEnCours!.type as OperationType] ?? opEnCours!.type)
+    }
+    prevOpIdRef.current = curId
+  }, [opEnCours?.id, wsLoading])
 
   useEffect(() => {
+    if (!nouvOp) return
+    const t = setTimeout(() => setNouvOp(null), 6000)
+    return () => clearTimeout(t)
+  }, [nouvOp])
+
+  const loadData = useCallback(async () => {
     if (!worksite || !user) return
     setLoading(true)
     const today = todayStr()
-    Promise.all([
+    const [{ data: te }, { data: cl }, { data: ph }] = await Promise.all([
       supabase.from('timeentries').select('*').eq('worksite_id', worksite.id).eq('user_id', user.id).eq('date', today).maybeSingle(),
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
       opEnCours
         ? supabase.from('photos').select('type').eq('operation_id', opEnCours.id)
         : Promise.resolve({ data: [] as { type: string }[] }),
-    ]).then(([{ data: te }, { data: cl }, { data: ph }]) => {
-      setEntry(te as TimeEntry | null)
-      setChecklistFaite((cl ?? []).length > 0)
-      if (opEnCours) {
-        const obligos = PHOTOS_OBLIGATOIRES[opEnCours.type as OperationType] ?? []
-        const typesDone = new Set((ph ?? []).map(p => p.type))
-        setNbPhotosMq(obligos.filter(o => !typesDone.has(o.type)).length)
-      }
-      setLoading(false)
-    })
+    ])
+    setEntry(te as TimeEntry | null)
+    setChecklistFaite((cl ?? []).length > 0)
+    if (opEnCours) {
+      const obligos = PHOTOS_OBLIGATOIRES[opEnCours.type as OperationType] ?? []
+      const typesDone = new Set((ph ?? []).map(p => p.type))
+      setNbPhotosMq(obligos.filter(o => !typesDone.has(o.type)).length)
+    }
+    setLoading(false)
   }, [worksite, user, opEnCours?.id])
+
+  useEffect(() => { loadData() }, [loadData])
+
+  /* Rafraîchissement automatique quand l'opérateur revient sur l'onglet */
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === 'visible') {
+        loadData()
+        wsRefresh()  // recharge aussi la liste des opérations (opEnCours peut avoir changé)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [loadData, wsRefresh])
 
   const heures  = entry ? calcHeures(entry) : null
   const enCours = !!entry?.clock_in && !entry?.clock_out
@@ -202,6 +241,45 @@ export default function OperationPage() {
 
   return (
     <div>
+      {/* Statut de présence — visible immédiatement */}
+      {enCours && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: '#dcfce7', border: '2px solid #16a34a', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
+          <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: '#16a34a', flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <p style={{ margin: 0, fontWeight: 800, fontSize: '1rem', color: '#14532d' }}>
+              En service depuis {formatTime(entry!.clock_in)}
+            </p>
+            {opEnCours && (
+              <p style={{ margin: '0.1rem 0 0', fontSize: '0.8rem', color: '#166534', fontWeight: 500 }}>
+                {opEnCours.custom_label ?? OPERATION_LABELS[opEnCours.type as OperationType] ?? opEnCours.type}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      {aFini && heures !== null && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
+          <CheckCircle size={20} color="#16a34a" style={{ flexShrink: 0 }} />
+          <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem', color: '#14532d' }}>
+            Journée terminée — {fmtH(heures)} pointées
+          </p>
+        </div>
+      )}
+
+      {/* Banner : nouvelle opération démarrée par le chef */}
+      {nouvOp && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', background: '#dcfce7', border: '1.5px solid #16a34a', borderRadius: '0.75rem', padding: '0.75rem 1rem', marginBottom: '1rem' }}>
+          <CheckCircle size={20} color="#16a34a" style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', color: '#14532d' }}>Nouvelle opération démarrée</p>
+            <p style={{ margin: '0.1rem 0 0', fontSize: '0.82rem', color: '#166534' }}>{nouvOp}</p>
+          </div>
+          <button onClick={() => setNouvOp(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.2rem', lineHeight: 0, color: '#16a34a' }}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {/* Opération en cours */}
       {opEnCours ? (
         <div className="card" style={{ marginBottom: '1rem', background: 'var(--color-ydem-light)', border: '2px solid var(--color-ydem)' }}>
@@ -225,6 +303,37 @@ export default function OperationPage() {
       ) : (
         <div className="card" style={{ marginBottom: '1rem', textAlign: 'center', padding: '1.5rem', color: 'var(--color-texte-doux)' }}>
           <p style={{ margin: 0 }}>Aucune opération en cours pour l'instant.</p>
+        </div>
+      )}
+
+      {/* ── Contrôle qualité (remonté ici pour accès immédiat) ── */}
+      {opForChecklist && (
+        <div className="card" style={{ marginBottom: '1rem', padding: 0, overflow: 'hidden' }}>
+          <button
+            onClick={() => setShowChecklist(v => !v)}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '0.9rem 1rem', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <ClipboardList size={18} color="var(--color-ydem-dark)" />
+              <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-texte)' }}>Contrôle qualité</span>
+            </div>
+            {showChecklist
+              ? <ChevronUp size={18} color="var(--color-texte-doux)" />
+              : <ChevronDown size={18} color="var(--color-texte-doux)" />
+            }
+          </button>
+          {showChecklist && (
+            <div style={{ padding: '0 1rem 1rem' }}>
+              <p style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', color: 'var(--color-texte-doux)' }}>
+                Coche les points au fur et à mesure. Le chef revérifiera à la validation.
+              </p>
+              <ChecklistFinWidget
+                operationId={opForChecklist.id}
+                operationType={opForChecklist.type}
+                isChef={false}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -268,7 +377,7 @@ export default function OperationPage() {
           </div>
           {enCours && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--color-ydem-dark)', fontWeight: 600, fontSize: '0.88rem' }}>
-              <Clock size={16} /> Pointé — journée en cours
+              <Clock size={16} /> Pointé depuis {formatTime(entry!.clock_in)}
             </div>
           )}
           {aFini && heures !== null && (
@@ -288,21 +397,16 @@ export default function OperationPage() {
           )}
         </div>
       ) : (
-        <div className="card" style={{ marginBottom: '1rem', textAlign: 'center', padding: '1.5rem' }}>
-          <p style={{ margin: '0 0 0.25rem', fontWeight: 600 }}>Pas encore pointé aujourd'hui</p>
-          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
-            Le pointage se fait depuis la tablette du chantier.
+        <div className="card" style={{ marginBottom: '1.25rem', padding: '1.1rem 1.25rem', background: 'var(--color-fond)', border: '1.5px solid var(--color-bordure)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.4rem' }}>
+            <Tablet size={22} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
+            <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem' }}>Pas encore pointé aujourd'hui</p>
+          </div>
+          <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
+            Demande à ton chef de te pointer à l'arrivée sur la <strong>tablette du chantier</strong>.
           </p>
         </div>
       )}
-
-      {/* Rappel tablette */}
-      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', background: 'var(--color-ydem-light)', borderRadius: '0.75rem', padding: '0.75rem', marginBottom: '1.25rem' }}>
-        <Tablet size={18} color="var(--color-ydem-dark)" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
-        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-ydem-dark)' }}>
-          Le pointage arrivée / départ se fait uniquement sur la <strong>tablette du chantier</strong>.
-        </p>
-      </div>
 
       {/* ── Mes heures du mois ── */}
       {worksite && user && (
@@ -330,7 +434,6 @@ export default function OperationPage() {
           )}
         </div>
       )}
-
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>

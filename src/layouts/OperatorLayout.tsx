@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { Wrench, Camera, AlertTriangle, LogOut, ChevronsUpDown, MapPin, Check, ClipboardCheck } from 'lucide-react'
+import { Wrench, Camera, AlertTriangle, LogOut, ChevronsUpDown, MapPin, Check, BarChart2 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import type { Worksite } from '@/types'
@@ -149,6 +149,7 @@ export default function OperatorLayout() {
             onClick={() => setShowBlocage(true)}
           >
             <AlertTriangle size={14} />
+            Arrêt
           </button>
           <button onClick={signOut} title="Déconnexion"
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
@@ -170,13 +171,13 @@ export default function OperatorLayout() {
           <Wrench />
           <span>Opération</span>
         </NavLink>
-        <NavLink to="/operateur/checklist" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
-          <ClipboardCheck />
-          <span>Qualité</span>
-        </NavLink>
         <NavLink to="/operateur/photos" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <Camera />
           <span>Photos</span>
+        </NavLink>
+        <NavLink to="/operateur/chantier" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
+          <BarChart2 />
+          <span>Avancement</span>
         </NavLink>
         <NavLink to="/operateur/signaler" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <AlertTriangle />

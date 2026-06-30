@@ -13,10 +13,24 @@ const TYPE_COLORS: Record<string, { bg: string; color: string }> = {
   correction:         { bg: '#fff7ed', color: '#ea580c' },
   reserve_treated:    { bg: '#f0fdf4', color: '#15803d' },
   urgence:            { bg: '#fee2e2', color: '#dc2626' },
+  cloture_chantier:   { bg: '#f3e8ff', color: '#7e22ce' },
+}
+
+const TYPE_LABELS: Record<string, string> = {
+  operation_start:    'Démarrage opération',
+  operation_validate: 'Validation opération',
+  correction:         'Correction',
+  reserve_treated:    'Réserve traitée',
+  urgence:            'Blocage / urgence',
+  cloture_chantier:   'Clôture chantier',
 }
 
 function getTypeStyle(type: string) {
   return TYPE_COLORS[type] ?? { bg: '#f1f5f9', color: '#6b7f8f' }
+}
+
+function getTypeLabel(type: string) {
+  return TYPE_LABELS[type] ?? type.replace(/_/g, ' ')
 }
 
 export default function JournalPage() {
@@ -76,7 +90,7 @@ export default function JournalPage() {
               <div key={e.id} style={{ background: 'var(--color-surface)', borderRadius: '0.75rem', padding: '0.75rem 0.9rem', border: '1px solid var(--color-bordure)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.25rem' }}>
                   <span style={{ background: style.bg, color: style.color, borderRadius: '999px', padding: '0.12rem 0.6rem', fontSize: '0.7rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                    {e.type.replace(/_/g, ' ')}
+                    {getTypeLabel(e.type)}
                   </span>
                   <span style={{ fontSize: '0.75rem', color: 'var(--color-texte-doux)', whiteSpace: 'nowrap' }}>
                     {date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} {date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}

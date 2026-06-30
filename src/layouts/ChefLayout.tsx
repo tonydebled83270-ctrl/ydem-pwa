@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { HardHat, CheckSquare, Users, FileText, Package, LogOut, AlertTriangle, MoreHorizontal, X, Bell, Container } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { NavLink, Outlet } from 'react-router-dom'
+import {
+  HardHat, CheckSquare, Users, Wrench,
+  LogOut, AlertTriangle, MapPin, ChevronsUpDown, Check,
+} from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import BlocageModal from '@/components/BlocageModal'
@@ -11,13 +14,21 @@ import logoYdem from '@/assets/logo-ydem.png'
 
 export default function ChefLayout() {
   const { user, signOut } = useAuth()
-  const navigate = useNavigate()
+
+  /* Badge signalements */
   const [pendingCount, setPendingCount] = useState(0)
   const [showBlocage,  setShowBlocage]  = useState(false)
-  const [showPlus,     setShowPlus]     = useState(false)
 
-  function goTo(path: string) { navigate(path); setShowPlus(false) }
+  /* Sélecteur de chantier */
+  const [currentWsId,    setCurrentWsId]    = useState<string | null>(null)
+  const [wsName,         setWsName]         = useState('')
+  const [allWs,          setAllWs]          = useState<{ id: string; name: string }[]>([])
+  const [showWsSwitcher, setShowWsSwitcher] = useState(false)
+  const [switching,      setSwitching]      = useState(false)
+  const [outletKey,      setOutletKey]      = useState(0)
+  const wsRef = useRef<HTMLDivElement>(null)
 
+  /* Compteur signalements non traités */
   useEffect(() => {
     async function loadCount() {
       const { count } = await supabase
@@ -31,11 +42,48 @@ export default function ChefLayout() {
     return () => clearInterval(timer)
   }, [])
 
+  /* Chantier courant */
+  useEffect(() => {
+    if (!user?.id) return
+    async function loadWs() {
+      const { data: profile } = await supabase.from('users').select('current_worksite_id').eq('id', user!.id).maybeSingle()
+      const { data: wsList }  = await supabase.from('worksites').select('id, name').neq('status', 'termine').order('created_at', { ascending: false })
+      const list = (wsList ?? []) as { id: string; name: string }[]
+      setAllWs(list)
+      const wsId = profile?.current_worksite_id ?? list[0]?.id ?? null
+      setCurrentWsId(wsId)
+      setWsName(list.find(w => w.id === wsId)?.name ?? '')
+    }
+    loadWs()
+  }, [user?.id])
+
+  /* Fermer dropdown si clic en dehors */
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (wsRef.current && !wsRef.current.contains(e.target as Node)) setShowWsSwitcher(false)
+    }
+    if (showWsSwitcher) document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [showWsSwitcher])
+
+  async function switchWs(ws: { id: string; name: string }) {
+    if (!user?.id || switching) return
+    setSwitching(true)
+    await supabase.from('users').update({ current_worksite_id: ws.id }).eq('id', user.id)
+    setCurrentWsId(ws.id)
+    setWsName(ws.name)
+    setShowWsSwitcher(false)
+    setSwitching(false)
+    setOutletKey(k => k + 1)
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100svh' }}>
 
       {/* En-tête */}
       <header className="page-header" style={{ padding: '0.5rem 1rem', minHeight: '56px' }}>
+
+        {/* Gauche : logo + badge Chef */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           <img src={logoYdem} alt="Ydem" style={{ height: '38px', objectFit: 'contain' }} />
           <span style={{ fontSize: '0.75rem', background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', padding: '0.2rem 0.6rem', borderRadius: '999px', fontWeight: 700 }}>
@@ -43,6 +91,58 @@ export default function ChefLayout() {
           </span>
         </div>
 
+        {/* Centre : sélecteur de chantier */}
+        {wsName && (
+          <div ref={wsRef} style={{ position: 'relative' }}>
+            <button
+              onClick={() => allWs.length > 1 && setShowWsSwitcher(v => !v)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.3rem',
+                background: 'var(--color-ydem-light)', border: '1.5px solid var(--color-ydem)',
+                borderRadius: '0.55rem', padding: '0.28rem 0.6rem',
+                cursor: allWs.length > 1 ? 'pointer' : 'default', maxWidth: '180px',
+              }}
+            >
+              <MapPin size={13} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-ydem-dark)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {wsName}
+              </span>
+              {allWs.length > 1 && <ChevronsUpDown size={13} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />}
+            </button>
+
+            {showWsSwitcher && (
+              <div style={{
+                position: 'absolute', top: 'calc(100% + 6px)', left: '50%', transform: 'translateX(-50%)',
+                background: 'var(--color-surface)', border: '1.5px solid var(--color-bordure)',
+                borderRadius: '0.75rem', boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+                zIndex: 200, minWidth: '220px', overflow: 'hidden',
+              }}>
+                <p style={{ margin: 0, padding: '0.6rem 0.9rem 0.4rem', fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Changer de chantier
+                </p>
+                {allWs.map(ws => (
+                  <button key={ws.id} onClick={() => switchWs(ws)} disabled={switching}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%',
+                      padding: '0.65rem 0.9rem', background: ws.id === currentWsId ? 'var(--color-ydem-light)' : 'none',
+                      border: 'none', borderTop: '1px solid var(--color-bordure)', cursor: 'pointer', textAlign: 'left',
+                    }}
+                  >
+                    {ws.id === currentWsId
+                      ? <Check size={15} color="var(--color-ydem)" style={{ flexShrink: 0 }} />
+                      : <span style={{ width: 15, flexShrink: 0 }} />
+                    }
+                    <span style={{ fontSize: '0.85rem', fontWeight: ws.id === currentWsId ? 700 : 500, color: 'var(--color-texte)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {ws.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Droite : actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <ViewSwitcher current="chef" />
           <button
@@ -50,11 +150,8 @@ export default function ChefLayout() {
             onClick={() => setShowBlocage(true)}
           >
             <AlertTriangle size={16} />
-            Blocage
+            Arrêt
           </button>
-          <span style={{ fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
-            {user?.name ?? 'Chef'}
-          </span>
           <button onClick={signOut} title="Déconnexion"
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
             <LogOut size={18} />
@@ -65,12 +162,11 @@ export default function ChefLayout() {
       <OfflineBanner />
       <BlockageBanner />
 
-      {/* Contenu */}
       <main className="page-content">
-        <Outlet />
+        <Outlet key={outletKey} />
       </main>
 
-      {/* Barre du bas — 4 onglets + Plus */}
+      {/* Barre du bas — 4 onglets */}
       <nav className="bottom-nav" aria-label="Navigation chef">
         <NavLink to="/chef/chantier" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <span style={{ position: 'relative', display: 'inline-flex' }}>
@@ -98,61 +194,11 @@ export default function ChefLayout() {
           <Users />
           <span>Équipe</span>
         </NavLink>
-        <NavLink to="/chef/rapport" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
-          <FileText />
-          <span>Rapport</span>
+        <NavLink to="/chef/installation" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
+          <Wrench />
+          <span>Matériel</span>
         </NavLink>
-        <button
-          onClick={() => setShowPlus(v => !v)}
-          className={`bottom-nav-item${showPlus ? ' active' : ''}`}
-          style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-        >
-          <MoreHorizontal />
-          <span>Plus</span>
-        </button>
       </nav>
-
-      {/* Tiroir "Plus" */}
-      {showPlus && (
-        <>
-          <div onClick={() => setShowPlus(false)}
-            style={{ position: 'fixed', inset: 0, zIndex: 150, background: 'rgba(0,0,0,0.35)' }} />
-          <div style={{
-            position: 'fixed', bottom: 'calc(4rem + env(safe-area-inset-bottom))', left: 0, right: 0,
-            zIndex: 160, background: 'var(--color-surface)',
-            borderRadius: '1.25rem 1.25rem 0 0',
-            boxShadow: '0 -4px 24px rgba(0,0,0,0.15)',
-            padding: '0.75rem 1rem 1.25rem',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Navigation
-              </span>
-              <button onClick={() => setShowPlus(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.2rem', lineHeight: 0 }}>
-                <X size={18} color="var(--color-texte-doux)" />
-              </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              {[
-                { icon: <Package   size={20} />, label: 'Consommables',  path: '/chef/consommables'   },
-                { icon: <Bell      size={20} />, label: 'Signalements',  path: '/chef/signalements'   },
-                { icon: <Container size={20} />, label: 'Installation',  path: '/chef/installation'   },
-              ].map(item => (
-                <button key={item.path} onClick={() => goTo(item.path)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: '0.65rem',
-                    padding: '0.85rem 1rem', borderRadius: '0.75rem',
-                    background: 'var(--color-fond)', border: '1.5px solid var(--color-bordure)',
-                    cursor: 'pointer', textAlign: 'left',
-                  }}>
-                  <span style={{ color: 'var(--color-ydem-dark)', flexShrink: 0 }}>{item.icon}</span>
-                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-texte)' }}>{item.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
 
       {showBlocage && <BlocageModal onClose={() => setShowBlocage(false)} />}
     </div>

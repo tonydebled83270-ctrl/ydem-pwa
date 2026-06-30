@@ -1,6 +1,7 @@
 import { useWorksite } from '@/hooks/useWorksite'
 import { OPERATION_LABELS, type OperationType, type OperationStatus } from '@/types'
-import { CheckCircle, Circle, Loader, ChevronRight } from 'lucide-react'
+import { CheckCircle, Circle, Loader, ChevronRight, Camera, AlertTriangle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
 const STATUT_CONFIG: Record<OperationStatus, { icone: React.ReactNode; couleur: string; bg: string; label: string }> = {
   terminee: {
@@ -25,6 +26,7 @@ const STATUT_CONFIG: Record<OperationStatus, { icone: React.ReactNode; couleur: 
 
 export default function OperatorChantierPage() {
   const { worksite, operations, loading, error } = useWorksite()
+  const navigate = useNavigate()
 
   if (loading) {
     return (
@@ -117,6 +119,8 @@ export default function OperatorChantierPage() {
           return (
             <div
               key={op.id}
+              onClick={estEnCours ? () => navigate('/operateur/operation') : undefined}
+              role={estEnCours ? 'button' : undefined}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -126,6 +130,7 @@ export default function OperatorChantierPage() {
                 borderRadius: '0.75rem',
                 border: `1.5px solid ${estEnCours ? 'var(--color-ydem)' : 'var(--color-bordure)'}`,
                 opacity: op.status === 'a_venir' ? 0.5 : 1,
+                cursor: estEnCours ? 'pointer' : 'default',
               }}
             >
               <div style={{ color: cfg.couleur, flexShrink: 0 }}>
@@ -166,6 +171,18 @@ export default function OperatorChantierPage() {
             </div>
           )
         })}
+      </div>
+
+      {/* Accès rapides */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: '1.25rem' }}>
+        <button onClick={() => navigate('/operateur/photos')}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.9rem 1rem', background: 'var(--color-surface)', border: '1px solid var(--color-bordure)', borderRadius: '0.75rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-texte)' }}>
+          <Camera size={18} color="var(--color-ydem)" /> Photos
+        </button>
+        <button onClick={() => navigate('/operateur/signaler')}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.9rem 1rem', background: 'var(--color-surface)', border: '1px solid var(--color-bordure)', borderRadius: '0.75rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-texte)' }}>
+          <AlertTriangle size={18} color="#ea580c" /> Signaler
+        </button>
       </div>
 
       <style>{`

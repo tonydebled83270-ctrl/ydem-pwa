@@ -1,14 +1,14 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { opLabel, BLOCAGE_LABELS, type Operation, type OperationStatus, type WorksiteType, type BlocageType } from '@/types'
-import type { Worksite } from '@/types'
 import {
   CheckCircle, Circle, Loader, Play, CheckSquare, RotateCcw,
   AlertTriangle, ClipboardCheck, Users, Camera, Package,
-  ChevronRight, Clock, AlertCircle, ChevronsUpDown,
+  ChevronRight, ChevronDown, Clock, AlertCircle, FileText, Bell,
+  LogIn, LogOut as LogOutIcon,
 } from 'lucide-react'
 import PinModal from '@/components/PinModal'
 import ChecklistDebutModal from '@/components/ChecklistDebutModal'
@@ -39,14 +39,23 @@ interface DayStats {
   abrasifPrevu: number
   nbPhotos: number
   nbReservesOuvertes: number
+  nbSignalementsEnAttente: number
   checklistFaite: boolean | null
   blocageActif: { started_at: string; type: string; description: string | null } | null
+  instJourneeOk: boolean | null
 }
 
 export default function ChefChantierPage() {
   const navigate = useNavigate()
   const { worksite, operations, loading, error, refresh } = useWorksite()
   const { user } = useAuth()
+
+  const hourNow = new Date().getHours()
+  const [guideOpen, setGuideOpen] = useState(hourNow < 10)
+  const guideAutoClosedRef = useRef(hourNow >= 10)
+
+  const [operators, setOperators] = useState<{ id: string; name: string; initials: string; entry: { id: string; clock_in: string; clock_out: string | null } | null }[]>([])
+  const [pointing,  setPointing]  = useState<string | null>(null)
 
   const [action,             setAction]             = useState<Action | null>(null)
   const [opCible,            setOpCible]            = useState<Operation | null>(null)
@@ -60,14 +69,10 @@ export default function ChefChantierPage() {
     operateursPresents: 0, operateursTotal: 0,
     heuresRealisees: 0,
     abrasifConsomme: 0, abrasifPrevu: 0,
-    nbPhotos: 0, nbReservesOuvertes: 0,
+    nbPhotos: 0, nbReservesOuvertes: 0, nbSignalementsEnAttente: 0,
     checklistFaite: null, blocageActif: null,
+    instJourneeOk: null,
   })
-
-  /* Sélecteur de chantier */
-  const [allWorksites,  setAllWorksites]  = useState<Worksite[]>([])
-  const [switching,     setSwitching]     = useState(false)
-
 
   const loadStats = useCallback(async () => {
     if (!worksite) return
@@ -83,15 +88,17 @@ export default function ChefChantierPage() {
       { data: photosData },
       { data: abrasifPlanifie },
       { data: abrasifEcarts },
+      { data: signalementsData },
     ] = await Promise.all([
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
-      supabase.from('timeentries').select('clock_in,clock_out,pause_min,user_id').eq('worksite_id', worksite.id).eq('date', today),
-      supabase.from('users').select('id').in('role', ['operator', 'chef']),
+      supabase.from('timeentries').select('id,clock_in,clock_out,pause_min,user_id').eq('worksite_id', worksite.id).eq('date', today),
+      supabase.from('users').select('id, name, initials, role').in('role', ['operator', 'chef']),
       supabase.from('reserves').select('id').eq('worksite_id', worksite.id).eq('status', 'ouverte'),
       supabase.from('blocages').select('started_at,type,description').eq('worksite_id', worksite.id).is('resolved_at', null).order('started_at', { ascending: false }).limit(1),
       supabase.from('photos').select('id').eq('worksite_id', worksite.id).gte('taken_at', today + 'T00:00:00').lte('taken_at', today + 'T23:59:59'),
       supabase.from('consumables_planned').select('qty_planned').eq('worksite_id', worksite.id).eq('kind', 'abrasif'),
       supabase.from('consumables_variances').select('qty_extra').eq('worksite_id', worksite.id).eq('kind', 'abrasif'),
+      supabase.from('requests').select('id').eq('worksite_id', worksite.id).eq('handled', false),
     ])
 
     let heuresRealisees = 0
@@ -105,19 +112,69 @@ export default function ChefChantierPage() {
       }
     }
 
+    /* Vérifier si la journée installation a été démarrée aujourd'hui */
+    let instJourneeOk: boolean | null = null
+    const { data: instData } = await supabase
+      .from('installations').select('id')
+      .eq('chantier_id', worksite.id).eq('statut', 'actif').maybeSingle()
+    if (instData) {
+      const { data: journeeInst } = await supabase
+        .from('journees_installation').select('id, heure_fin')
+        .eq('installation_id', instData.id).eq('date', today).maybeSingle()
+      instJourneeOk = journeeInst ? !journeeInst.heure_fin : false
+    }
+
+    const usersTyped = (allUsers ?? []) as { id: string; name: string; initials: string; role: string }[]
+    const teByUser: Record<string, { id: string; clock_in: string; clock_out: string | null }> = {}
+    for (const te of timeentries ?? []) {
+      teByUser[te.user_id] = { id: te.id, clock_in: te.clock_in, clock_out: te.clock_out ?? null }
+    }
+    setOperators(
+      usersTyped
+        .filter(u => u.role === 'operator')
+        .map(u => ({ id: u.id, name: u.name, initials: u.initials, entry: teByUser[u.id] ?? null }))
+    )
+
     setStats({
-      operateursPresents:  presentIds.size,
-      operateursTotal:     (allUsers ?? []).length,
+      operateursPresents:      presentIds.size,
+      operateursTotal:         usersTyped.length,
       heuresRealisees,
-      abrasifConsomme:     (abrasifEcarts ?? []).reduce((s, e) => s + e.qty_extra, 0),
-      abrasifPrevu:        (abrasifPlanifie ?? []).reduce((s, p) => s + p.qty_planned, 0),
-      nbPhotos:            (photosData ?? []).length,
-      nbReservesOuvertes:  (reservesData ?? []).length,
-      checklistFaite:      (checklist ?? []).length > 0,
-      blocageActif:        blocageData?.[0] ?? null,
+      abrasifConsomme:         (abrasifEcarts ?? []).reduce((s, e) => s + e.qty_extra, 0),
+      abrasifPrevu:            (abrasifPlanifie ?? []).reduce((s, p) => s + p.qty_planned, 0),
+      nbPhotos:                (photosData ?? []).length,
+      nbReservesOuvertes:      (reservesData ?? []).length,
+      nbSignalementsEnAttente: (signalementsData ?? []).length,
+      checklistFaite:          (checklist ?? []).length > 0,
+      blocageActif:            blocageData?.[0] ?? null,
+      instJourneeOk,
     })
     setStatsLoading(false)
   }, [worksite])
+
+  function nowTime() {
+    const n = new Date()
+    return `${n.getHours().toString().padStart(2,'0')}:${n.getMinutes().toString().padStart(2,'0')}:00`
+  }
+
+  async function quickPointIn(userId: string) {
+    if (!worksite) return
+    setPointing(userId)
+    await supabase.from('timeentries').insert({
+      user_id: userId, worksite_id: worksite.id,
+      operation_id: opEnCours?.id ?? null,
+      date: todayStr(), clock_in: nowTime(), source: 'tablette',
+      server_timestamp: new Date().toISOString(),
+    })
+    await loadStats()
+    setPointing(null)
+  }
+
+  async function quickPointOut(userId: string, entryId: string) {
+    setPointing(userId)
+    await supabase.from('timeentries').update({ clock_out: nowTime() }).eq('id', entryId)
+    await loadStats()
+    setPointing(null)
+  }
 
   useEffect(() => {
     if (!worksite) return
@@ -128,30 +185,34 @@ export default function ChefChantierPage() {
     }
   }, [worksite, loadStats])
 
-  /* Auto-popup : si checklist du matin non faite → ouvre la modale automatiquement */
+  /* Auto-refresh quand le chef revient sur l'onglet */
   useEffect(() => {
-    if (!statsLoading && stats.checklistFaite === false && !showChecklistDebut) {
-      setShowChecklistDebut(true)
+    function onVisible() {
+      if (document.visibilityState === 'visible') {
+        loadStats()
+        refresh()
+      }
     }
-  }, [statsLoading, stats.checklistFaite])
-
-  /* Charge tous les chantiers pour le sélecteur */
-  useEffect(() => {
-    supabase.from('worksites').select('id, name, status').neq('status', 'termine').order('created_at', { ascending: false })
-      .then(({ data }) => setAllWorksites((data ?? []) as Worksite[]))
-  }, [])
-
-  async function switchWorksite(wsId: string) {
-    if (!user || switching) return
-    setSwitching(true)
-    await supabase.from('users').update({ current_worksite_id: wsId }).eq('id', user.id)
-    refresh()
-    setSwitching(false)
-  }
-
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [loadStats, refresh])
 
   const opEnCours           = operations.find(o => o.status === 'en_cours') ?? null
   const prochaineDemarrable = !opEnCours ? (operations.find(o => o.status === 'a_venir') ?? null) : null
+
+  /* Auto-repli du guide quand toutes les étapes du matin sont faites */
+  useEffect(() => {
+    if (
+      !statsLoading &&
+      !guideAutoClosedRef.current &&
+      stats.checklistFaite === true &&
+      !!opEnCours &&
+      stats.operateursPresents > 0
+    ) {
+      guideAutoClosedRef.current = true
+      setGuideOpen(false)
+    }
+  }, [statsLoading, stats.checklistFaite, opEnCours?.id, stats.operateursPresents])
   const nbTerminees         = operations.filter(o => o.status === 'terminee').length
   const progression         = operations.length > 0 ? Math.round((nbTerminees / operations.length) * 100) : 0
   const plannedH            = operations.reduce((s, o) => s + (o.planned_hours ?? 0), 0)
@@ -219,29 +280,6 @@ export default function ChefChantierPage() {
             <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 0.1rem', lineHeight: 1.25 }}>{worksite.name}</h1>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)' }}>{worksite.client} · {worksite.location}</p>
           </div>
-          {/* Sélecteur de chantier */}
-          {allWorksites.length > 1 && (
-            <button
-              onClick={() => {
-                const menu = document.getElementById('ws-select')
-                if (menu) { (menu as HTMLSelectElement).focus(); (menu as HTMLSelectElement).click() }
-              }}
-              style={{ background: 'none', border: '1px solid var(--color-ydem)', borderRadius: '0.45rem', padding: '0.3rem 0.5rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, color: 'var(--color-ydem-dark)' }}
-            >
-              <ChevronsUpDown size={14} />
-              <select
-                id="ws-select"
-                value={worksite.id}
-                onChange={e => switchWorksite(e.target.value)}
-                disabled={switching}
-                style={{ border: 'none', background: 'transparent', fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-ydem-dark)', cursor: 'pointer', outline: 'none', maxWidth: '120px' }}
-              >
-                {allWorksites.map(w => (
-                  <option key={w.id} value={w.id}>{w.name}</option>
-                ))}
-              </select>
-            </button>
-          )}
         </div>
         <div style={{ marginTop: '0.85rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '0.3rem' }}>
@@ -254,11 +292,24 @@ export default function ChefChantierPage() {
         </div>
       </div>
 
-      {/* ── 2. Guide démarrage journée (3 étapes) ── */}
+      {/* ── 2. Guide démarrage journée (repliable) ── */}
       <div className="card" style={{ marginBottom: '0.75rem', padding: '0.85rem 1rem' }}>
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-          Démarrage journée
-        </p>
+        <button
+          onClick={() => setGuideOpen(v => !v)}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', marginBottom: guideOpen ? '0.75rem' : 0 }}
+        >
+          <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Démarrage journée
+          </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            {!guideOpen && stats.checklistFaite === true && !!opEnCours && stats.operateursPresents > 0 && (
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#16a34a' }}>Journée démarrée ✓</span>
+            )}
+            <ChevronDown size={16} color="var(--color-texte-doux)" style={{ transform: guideOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+          </div>
+        </button>
+
+        {guideOpen && (<>
 
         {/* ── Étape 1 : Checklist du matin ── */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px solid var(--color-bordure)' }}>
@@ -348,27 +399,87 @@ export default function ChefChantierPage() {
         </div>
 
         {/* ── Étape 3 : Équipe ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingTop: '0.75rem' }}>
-          <div style={{ width: '2rem', height: '2rem', borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: stats.operateursPresents > 0 ? 'var(--color-ydem-light)' : 'var(--color-fond)', border: `2px solid ${stats.operateursPresents > 0 ? 'var(--color-ydem)' : 'var(--color-bordure)'}` }}>
-            {stats.operateursPresents > 0
-              ? <Users size={13} color="var(--color-ydem-dark)" />
-              : <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-texte-doux)' }}>3</span>
-            }
+        <div style={{ paddingTop: '0.75rem', paddingBottom: stats.instJourneeOk !== null ? '0.75rem' : 0, borderBottom: stats.instJourneeOk !== null ? '1px solid var(--color-bordure)' : 'none' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: operators.length > 0 ? '0.55rem' : 0 }}>
+            <div style={{ width: '2rem', height: '2rem', borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: stats.operateursPresents > 0 ? 'var(--color-ydem-light)' : 'var(--color-fond)', border: `2px solid ${stats.operateursPresents > 0 ? 'var(--color-ydem)' : 'var(--color-bordure)'}` }}>
+              {stats.operateursPresents > 0
+                ? <Users size={13} color="var(--color-ydem-dark)" />
+                : <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-texte-doux)' }}>3</span>
+              }
+            </div>
+            <div style={{ flex: 1 }}>
+              <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700 }}>Équipe & pointage</p>
+              <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>
+                {statsLoading ? '…' : `${stats.operateursPresents}/${operators.length} pointé${stats.operateursPresents > 1 ? 's' : ''}`}
+                {!opEnCours && stats.operateursPresents > 0 && (
+                  <span style={{ color: '#d97706', marginLeft: '0.35rem' }}>⚠ sans opération ouverte</span>
+                )}
+              </p>
+            </div>
           </div>
-          <div style={{ flex: 1 }}>
-            <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700 }}>Équipe & pointage</p>
-            <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>
-              {statsLoading ? '…' : `${stats.operateursPresents}/${stats.operateursTotal} pointé${stats.operateursPresents > 1 ? 's' : ''}`}
-              {!opEnCours && stats.operateursPresents > 0 && (
-                <span style={{ color: '#d97706', marginLeft: '0.35rem' }}>⚠ sans opération ouverte</span>
-              )}
-            </p>
-          </div>
-          <button className="btn" style={{ background: 'var(--color-ydem)', color: '#fff', padding: '0.4rem 0.75rem', fontSize: '0.8rem', fontWeight: 700, minHeight: '2rem', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-            onClick={() => navigate('/chef/equipe')}>
-            <Clock size={15} /> Pointer
+
+          {/* Liste opérateurs — pointage rapide */}
+          {operators.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', marginBottom: '0.5rem' }}>
+              {operators.map(op => (
+                <div key={op.id} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.45rem 0.65rem', borderRadius: '0.55rem', background: (op.entry?.clock_in && !op.entry.clock_out) ? 'var(--color-ydem-light)' : op.entry?.clock_out ? '#f0fdf4' : 'var(--color-fond)', border: `1px solid ${op.entry?.clock_in && !op.entry.clock_out ? 'var(--color-ydem)' : op.entry?.clock_out ? '#86efac' : 'var(--color-bordure)'}` }}>
+                  <div style={{ width: '1.85rem', height: '1.85rem', borderRadius: '50%', flexShrink: 0, background: (op.entry?.clock_in && !op.entry.clock_out) ? 'var(--color-ydem)' : op.entry?.clock_out ? '#dcfce7' : '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', fontWeight: 800, color: (op.entry?.clock_in && !op.entry.clock_out) ? '#fff' : op.entry?.clock_out ? '#16a34a' : 'var(--color-texte-doux)' }}>
+                    {op.initials}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{op.name}</p>
+                    <p style={{ margin: 0, fontSize: '0.68rem', fontWeight: 600, color: op.entry?.clock_in ? (op.entry.clock_out ? '#16a34a' : 'var(--color-ydem-dark)') : 'var(--color-texte-doux)' }}>
+                      {op.entry?.clock_in
+                        ? `${op.entry.clock_in.substring(0,5)}${op.entry.clock_out ? ` → ${op.entry.clock_out.substring(0,5)}` : ' — en cours'}`
+                        : 'Pas encore pointé'}
+                    </p>
+                  </div>
+                  {!op.entry?.clock_in && (
+                    <button onClick={() => quickPointIn(op.id)} disabled={pointing === op.id}
+                      style={{ background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: pointing === op.id ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, minHeight: '1.9rem' }}>
+                      {pointing === op.id ? <Loader size={12} style={{ animation: 'spin 1s linear infinite' }} /> : <><LogIn size={13} /> Arrivée</>}
+                    </button>
+                  )}
+                  {op.entry?.clock_in && !op.entry.clock_out && (
+                    <button onClick={() => quickPointOut(op.id, op.entry!.id)} disabled={pointing === op.id}
+                      style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: pointing === op.id ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, minHeight: '1.9rem' }}>
+                      {pointing === op.id ? <Loader size={12} style={{ animation: 'spin 1s linear infinite' }} /> : <><LogOutIcon size={13} /> Sortie</>}
+                    </button>
+                  )}
+                  {op.entry?.clock_out && <CheckCircle size={16} color="#16a34a" style={{ flexShrink: 0 }} />}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button onClick={() => navigate('/chef/equipe')}
+            style={{ background: 'none', border: 'none', padding: '0.15rem 0', cursor: 'pointer', fontSize: '0.78rem', color: 'var(--color-ydem-dark)', fontWeight: 600, textDecoration: 'underline' }}>
+            Gérer l'équipe complète →
           </button>
         </div>
+
+        {/* ── Étape 4 : Installation ── */}
+        {stats.instJourneeOk !== null && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingTop: '0.75rem' }}>
+            <div style={{ width: '2rem', height: '2rem', borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: stats.instJourneeOk ? '#dcfce7' : '#fff7ed', border: `2px solid ${stats.instJourneeOk ? '#16a34a' : '#d97706'}` }}>
+              {stats.instJourneeOk
+                ? <CheckCircle size={14} color="#16a34a" />
+                : <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#d97706' }}>4</span>
+              }
+            </div>
+            <div style={{ flex: 1 }}>
+              <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700 }}>Installation sablage</p>
+              <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 600, color: stats.instJourneeOk ? '#16a34a' : '#d97706' }}>
+                {statsLoading ? '…' : stats.instJourneeOk ? 'Journée démarrée ✓' : 'Journée pas encore démarrée'}
+              </p>
+            </div>
+            <button className="btn" style={{ background: stats.instJourneeOk ? 'var(--color-ydem)' : '#d97706', color: '#fff', padding: '0.4rem 0.75rem', fontSize: '0.8rem', fontWeight: 700, minHeight: '2rem', borderRadius: '0.5rem' }}
+              onClick={() => navigate(stats.instJourneeOk ? '/chef/installation/terrain' : '/chef/installation/demarrage')}>
+              {stats.instJourneeOk ? 'Terrain →' : 'Démarrer →'}
+            </button>
+          </div>
+        )}
+        </>)}
       </div>
 
       {/* ── 2. Alertes actives ── */}
@@ -483,24 +594,30 @@ export default function ChefChantierPage() {
         })}
       </div>
 
-      {/* ── 8. Accès rapides ── */}
-      <h2 style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.5rem' }}>
-        Accès rapide
-      </h2>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1.5rem' }}>
-        {[
-          { label: 'Équipe & heures',  icon: <Users size={20} />,      path: '/chef/equipe' },
-          { label: 'Consommables',     icon: <Package size={20} />,     path: '/chef/consommables' },
-          { label: 'Réserves',         icon: <AlertCircle size={20} />, path: '/chef/valider' },
-          { label: 'Signalements',     icon: <AlertTriangle size={20} />, path: '/chef/signalements' },
-        ].map(btn => (
-          <button key={btn.label} onClick={() => navigate(btn.path)}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.9rem 1rem', minHeight: '48px', background: 'var(--color-surface)', border: '1px solid var(--color-bordure)', borderRadius: '0.75rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-texte)' }}>
-            <span style={{ color: 'var(--color-ydem)' }}>{btn.icon}</span>
-            {btn.label}
-          </button>
-        ))}
+
+      {/* ── Accès rapides ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+        <button onClick={() => navigate('/chef/consommables')}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.85rem 1rem', background: 'var(--color-surface)', border: '1.5px solid var(--color-bordure)', borderRadius: '0.75rem', cursor: 'pointer', textAlign: 'left' }}>
+          <Package size={18} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
+          <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-texte)' }}>Consommables</span>
+        </button>
+        <button onClick={() => navigate('/chef/rapport')}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.85rem 1rem', background: 'var(--color-surface)', border: '1.5px solid var(--color-bordure)', borderRadius: '0.75rem', cursor: 'pointer', textAlign: 'left' }}>
+          <FileText size={18} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
+          <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-texte)' }}>Rapport</span>
+        </button>
       </div>
+      <button onClick={() => navigate('/chef/signalements')}
+        style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.75rem 1rem', background: 'var(--color-surface)', border: '1.5px solid var(--color-bordure)', borderRadius: '0.75rem', cursor: 'pointer', textAlign: 'left', width: '100%', boxSizing: 'border-box', marginBottom: '1rem' }}>
+        <Bell size={18} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
+        <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-texte)', flex: 1 }}>Signalements équipe</span>
+        {stats.nbSignalementsEnAttente > 0 && (
+          <span style={{ background: 'var(--color-alerte-rouge)', color: '#fff', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 800, padding: '0.1rem 0.5rem' }}>
+            {stats.nbSignalementsEnAttente}
+          </span>
+        )}
+      </button>
 
       {/* Modals */}
       {action && opCible && (

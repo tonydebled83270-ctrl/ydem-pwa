@@ -47,13 +47,21 @@ export default function SignalementsPage() {
   const [filtre,    setFiltre]    = useState<Filtre>('attente')
   const [handling,  setHandling]  = useState<string | null>(null)
   const [levering,  setLevering]  = useState<string | null>(null)
+  const [confirmerLever, setConfirmerLever] = useState<string | null>(null)
 
   async function load() {
     setLoading(true)
 
+    if (!worksite) {
+      setRequests([])
+      setLoading(false)
+      return
+    }
+
     const { data: reqs } = await supabase
       .from('requests')
       .select('*')
+      .eq('worksite_id', worksite.id)
       .order('at', { ascending: false })
 
     if (reqs && reqs.length > 0) {
@@ -158,17 +166,35 @@ export default function SignalementsPage() {
                   {new Date(b.started_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
                 </p>
 
-                <button onClick={() => leverBlocage(b.id)} disabled={levering === b.id}
-                  style={{
-                    width: '100%', padding: '0.75rem', borderRadius: '0.65rem',
-                    background: '#16a34a', color: '#fff', border: 'none',
-                    fontSize: '0.95rem', fontWeight: 700, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                  }}>
-                  {levering === b.id
-                    ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                    : <><Unlock size={18} /> Lever le blocage</>}
-                </button>
+                {confirmerLever === b.id ? (
+                  <div style={{ background: '#fee2e2', borderRadius: '0.65rem', padding: '0.85rem' }}>
+                    <p style={{ margin: '0 0 0.65rem', fontSize: '0.85rem', fontWeight: 700, color: '#7f1d1d' }}>
+                      Confirmer la levée du blocage ?
+                    </p>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button onClick={() => setConfirmerLever(null)}
+                        style={{ flex: 1, padding: '0.65rem', borderRadius: '0.55rem', background: 'var(--color-fond)', border: '1px solid var(--color-bordure)', fontSize: '0.88rem', fontWeight: 600, cursor: 'pointer' }}>
+                        Annuler
+                      </button>
+                      <button onClick={() => { setConfirmerLever(null); leverBlocage(b.id) }} disabled={levering === b.id}
+                        style={{ flex: 2, padding: '0.65rem', borderRadius: '0.55rem', background: '#16a34a', color: '#fff', border: 'none', fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
+                        {levering === b.id
+                          ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} />
+                          : <><Unlock size={16} /> Oui, lever le blocage</>}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button onClick={() => setConfirmerLever(b.id)}
+                    style={{
+                      width: '100%', padding: '0.75rem', borderRadius: '0.65rem',
+                      background: '#16a34a', color: '#fff', border: 'none',
+                      fontSize: '0.95rem', fontWeight: 700, cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
+                    }}>
+                    <Unlock size={18} /> Lever le blocage
+                  </button>
+                )}
               </div>
             ))}
           </div>

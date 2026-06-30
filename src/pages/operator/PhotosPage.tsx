@@ -148,8 +148,12 @@ export default function PhotosPage() {
   const [uploadOk,     setUploadOk]     = useState(false)
   const [erreur,       setErreur]       = useState('')
   const [agrandie,     setAgrandie]     = useState<AgrandieData | null>(null)
+  const [fromGalerie,  setFromGalerie]  = useState(false)
+  const [showAllTypes, setShowAllTypes] = useState(false)
 
-  const today       = new Date().toISOString().split('T')[0]
+  const d     = new Date()
+  const today = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+
   const opEnCours   = operations.find(o => o.status === 'en_cours') ?? null
   const isPeinture  = opEnCours?.type === 'peinture'
   const obligos     = opEnCours ? (PHOTOS_OBLIGATOIRES[opEnCours.type as OperationType] ?? []) : []
@@ -158,7 +162,9 @@ export default function PhotosPage() {
   const photosDuJour      = photos.filter(p => p.taken_at.startsWith(today))
   const photosAnterieures = photos.filter(p => !p.taken_at.startsWith(today))
   const photosLots        = photos.filter(p => p.type === 'peinture_lot')
-  const typesDone         = new Set(photosDuJour.map(p => p.type))
+  /* typesDone couvre toute l'opération (pas seulement aujourd'hui) */
+  const photosOp    = opEnCours ? photos.filter(p => p.operation_id === opEnCours.id) : []
+  const typesDone   = new Set(photosOp.map(p => p.type))
   const nbObligDone       = obligos.filter(o => typesDone.has(o.type)).length
   const allObligOk        = obligos.length === 0 || nbObligDone === obligos.length
 
@@ -172,7 +178,7 @@ export default function PhotosPage() {
       .select('id, url, type, comment, taken_at, operation_id')
       .eq('worksite_id', worksite.id)
       .order('taken_at', { ascending: false })
-      .limit(100)
+      .limit(300)
     setPhotos((data ?? []) as Photo[])
     setLoading(false)
   }
@@ -186,13 +192,16 @@ export default function PhotosPage() {
     setTypeChoisi(typeForce ?? null)
     setPreview(null); setFichier(null)
     setCommentaire(''); setErreur(''); setUploadOk(false)
+    setFromGalerie(false)
+    setShowAllTypes(false)
     if (typeForce) setTimeout(() => cameraRef.current?.click(), 60)
   }
 
-  function fermerModal() { setShowModal(false) }
+  function fermerModal() { setShowModal(false); setFromGalerie(false) }
 
   function choisirType(type: string, galerie = false) {
     setTypeChoisi(type)
+    setFromGalerie(false)
     setTimeout(() => (galerie ? galleryRef : cameraRef).current?.click(), 60)
   }
 
@@ -408,75 +417,100 @@ export default function PhotosPage() {
               )}
 
               {/* ── Sélecteur par thème ── */}
-              {!uploadOk && !preview && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                  {SECTIONS.map((sec, si) => (
-                    <div key={sec.id} style={{ marginBottom: '0.75rem' }}>
-                      {/* Titre de section */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.35rem' }}>
-                        {sec.id === 'sablage'  && <Layers       size={13} color="var(--color-texte-doux)" />}
-                        {sec.id === 'peinture' && <FlaskConical size={13} color="var(--color-texte-doux)" />}
-                        {sec.id === 'tolerie'  && <Camera       size={13} color="var(--color-texte-doux)" />}
-                        <p style={{ margin: 0, fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                          {sec.label}
-                        </p>
+              {!uploadOk && !preview && (() => {
+                const opSectionMap: Record<string, string> = {
+                  sablage: 'sablage', peinture: 'peinture', repli: 'sablage', tolerie: 'tolerie',
+                }
+                const primarySectionId = opEnCours ? (opSectionMap[opEnCours.type] ?? null) : null
+                const sectionsToShow = (!primarySectionId || showAllTypes)
+                  ? SECTIONS
+                  : SECTIONS.filter(s => s.id === primarySectionId || s.id === 'autre')
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+                    {fromGalerie && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '0.55rem', padding: '0.5rem 0.75rem', marginBottom: '0.65rem' }}>
+                        <span style={{ fontSize: '0.8rem', color: '#1e40af', fontWeight: 600 }}>
+                          📁 Mode galerie — choisis le type, puis sélectionne ta photo
+                        </span>
                       </div>
+                    )}
 
-                      {/* Types de cette section */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
-                        {sec.types.map(t => {
-                          const isObligo   = obligoTypes.has(t.value)
-                          const isDone     = typesDone.has(t.value)
-                          const isDashed   = t.value === 'autre'
+                    {sectionsToShow.map((sec, si) => (
+                      <div key={sec.id} style={{ marginBottom: '0.75rem' }}>
+                        {/* Titre de section */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.35rem' }}>
+                          {sec.id === 'sablage'  && <Layers       size={13} color="var(--color-texte-doux)" />}
+                          {sec.id === 'peinture' && <FlaskConical size={13} color="var(--color-texte-doux)" />}
+                          {sec.id === 'tolerie'  && <Camera       size={13} color="var(--color-texte-doux)" />}
+                          <p style={{ margin: 0, fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                            {sec.label}
+                          </p>
+                        </div>
 
-                          let borderColor = 'var(--color-bordure)'
-                          let bg = 'var(--color-surface)'
-                          if (isObligo && isDone)  { borderColor = '#16a34a'; bg = '#f0fdf4' }
-                          else if (isObligo)        { borderColor = 'var(--color-ydem)'; bg = 'var(--color-ydem-light)' }
-                          else if (t.flask)         { borderColor = '#c084fc'; bg = '#faf5ff' }
+                        {/* Types de cette section */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+                          {sec.types.map(t => {
+                            const isObligo = obligoTypes.has(t.value)
+                            const isDone   = typesDone.has(t.value)
+                            const isDashed = t.value === 'autre'
 
-                          return (
-                            <button key={t.value} onClick={() => choisirType(t.value)}
-                              style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', padding: '0.65rem 0.8rem', borderRadius: '0.55rem', border: `${isDashed ? '1.5px dashed' : '1.5px solid'} ${borderColor}`, background: bg, cursor: 'pointer', width: '100%', textAlign: 'left' }}>
-                              {/* icône gauche */}
-                              {isObligo && isDone  ? <CheckCircle size={17} color="#16a34a" style={{ flexShrink: 0 }} />
-                                : isObligo         ? <Camera size={17} color="var(--color-ydem)" style={{ flexShrink: 0 }} />
-                                : t.flask          ? <FlaskConical size={17} color="#7c3aed" style={{ flexShrink: 0 }} />
-                                :                    <Camera size={16} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />}
+                            let borderColor = 'var(--color-bordure)'
+                            let bg = 'var(--color-surface)'
+                            if (isObligo && isDone) { borderColor = '#16a34a'; bg = '#f0fdf4' }
+                            else if (isObligo)       { borderColor = 'var(--color-ydem)'; bg = 'var(--color-ydem-light)' }
+                            else if (t.flask)        { borderColor = '#c084fc'; bg = '#faf5ff' }
 
-                              <span style={{ flex: 1, fontSize: '0.86rem', fontWeight: isObligo ? 600 : 400, color: isObligo && isDone ? '#14532d' : isObligo ? 'var(--color-ydem-dark)' : t.flask ? '#4c1d95' : 'var(--color-texte)' }}>
-                                {t.label}
-                              </span>
+                            return (
+                              <button key={t.value} onClick={() => choisirType(t.value, fromGalerie)}
+                                style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', padding: '0.65rem 0.8rem', borderRadius: '0.55rem', border: `${isDashed ? '1.5px dashed' : '1.5px solid'} ${borderColor}`, background: bg, cursor: 'pointer', width: '100%', textAlign: 'left' }}>
+                                {isObligo && isDone  ? <CheckCircle size={17} color="#16a34a" style={{ flexShrink: 0 }} />
+                                  : isObligo         ? <Camera size={17} color="var(--color-ydem)" style={{ flexShrink: 0 }} />
+                                  : t.flask          ? <FlaskConical size={17} color="#7c3aed" style={{ flexShrink: 0 }} />
+                                  :                    <Camera size={16} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />}
 
-                              {/* badges */}
-                              {isObligo && !isDone && (
-                                <span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'var(--color-ydem-dark)', background: 'var(--color-ydem-light)', border: '1px solid var(--color-ydem)', borderRadius: '3px', padding: '0.05rem 0.3rem', flexShrink: 0 }}>
-                                  REQUIS
+                                <span style={{ flex: 1, fontSize: '0.86rem', fontWeight: isObligo ? 600 : 400, color: isObligo && isDone ? '#14532d' : isObligo ? 'var(--color-ydem-dark)' : t.flask ? '#4c1d95' : 'var(--color-texte)' }}>
+                                  {t.label}
                                 </span>
-                              )}
-                              {isObligo && isDone && (
-                                <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#16a34a', flexShrink: 0 }}>✓ Faite</span>
-                              )}
-                              <ChevronRight size={14} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
-                            </button>
-                          )
-                        })}
+
+                                {isObligo && !isDone && (
+                                  <span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'var(--color-ydem-dark)', background: 'var(--color-ydem-light)', border: '1px solid var(--color-ydem)', borderRadius: '3px', padding: '0.05rem 0.3rem', flexShrink: 0 }}>
+                                    REQUIS
+                                  </span>
+                                )}
+                                {isObligo && isDone && (
+                                  <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#16a34a', flexShrink: 0 }}>✓ Faite</span>
+                                )}
+                                <ChevronRight size={14} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
+                              </button>
+                            )
+                          })}
+                        </div>
+
+                        {/* Séparateur entre sections (sauf dernière) */}
+                        {si < sectionsToShow.length - 1 && (
+                          <div style={{ height: '1px', background: 'var(--color-bordure)', margin: '0.65rem 0 0' }} />
+                        )}
                       </div>
+                    ))}
 
-                      {/* Séparateur entre sections (sauf dernière) */}
-                      {si < SECTIONS.length - 1 && (
-                        <div style={{ height: '1px', background: 'var(--color-bordure)', margin: '0.65rem 0 0' }} />
-                      )}
-                    </div>
-                  ))}
+                    {/* Bouton "Voir toutes les catégories" — affiché seulement quand on filtre */}
+                    {primarySectionId && !showAllTypes && (
+                      <button onClick={() => setShowAllTypes(true)}
+                        style={{ textAlign: 'center', background: 'none', border: '1.5px dashed var(--color-bordure)', borderRadius: '0.55rem', cursor: 'pointer', color: 'var(--color-texte-doux)', fontSize: '0.8rem', padding: '0.55rem', fontWeight: 600, marginBottom: '0.5rem' }}>
+                        Voir toutes les catégories
+                      </button>
+                    )}
 
-                  {/* Galerie */}
-                  <button onClick={() => choisirType('autre', true)}
-                    style={{ textAlign: 'center', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-texte-doux)', fontSize: '0.78rem', padding: '0.3rem', textDecoration: 'underline' }}>
-                    Choisir depuis la galerie
-                  </button>
-                </div>
-              )}
+                    {/* Galerie */}
+                    <button
+                      onClick={() => setFromGalerie(g => !g)}
+                      style={{ textAlign: 'center', background: fromGalerie ? '#eff6ff' : 'none', border: fromGalerie ? '1px solid #93c5fd' : 'none', borderRadius: '0.45rem', cursor: 'pointer', color: fromGalerie ? '#1d4ed8' : 'var(--color-texte-doux)', fontSize: '0.78rem', padding: '0.4rem', textDecoration: 'underline', fontWeight: fromGalerie ? 700 : 400 }}>
+                      {fromGalerie ? '📁 Mode galerie activé (choisir le type ci-dessus)' : 'Choisir depuis la galerie'}
+                    </button>
+                  </div>
+                )
+              })()}
             </div>
           </div>
         </div>

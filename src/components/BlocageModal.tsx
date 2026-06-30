@@ -73,6 +73,12 @@ export default function BlocageModal({ onClose }: Props) {
     setSending(false)
     if (error) { setErreur("Impossible d'envoyer. Réessaie."); return }
     setEtape('ok')
+    void supabase.from('journal').insert({
+      type: 'urgence', author: user.id, role: user.role, at: new Date().toISOString(),
+      action: `Blocage — ${BLOCAGE_OPTIONS.find(o => o.value === blocageType)?.label ?? blocageType}`,
+      detail: worksite?.name,
+      reason: description.trim() || null,
+    })
   }
 
   return (
@@ -134,6 +140,11 @@ export default function BlocageModal({ onClose }: Props) {
           {/* ── Étape 1 : Type de blocage ── */}
           {etape === 'type' && (
             <>
+              {!worksite && (
+                <div style={{ background: '#fef9c3', border: '1.5px solid #fde047', borderRadius: '0.75rem', padding: '0.85rem 1rem', fontSize: '0.85rem', color: '#713f12', fontWeight: 600 }}>
+                  Tu n'es pas encore affecté à un chantier — le blocage ne peut pas être envoyé. Demande à ton chef de t'affecter avant de signaler.
+                </div>
+              )}
               <div>
                 <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '0.9rem' }}>Cause du blocage *</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>

@@ -5,9 +5,9 @@ import { supabase } from '@/lib/supabase'
 import { OPERATION_LABELS, type OperationType, type Operation } from '@/types'
 import type { User, TimeEntry, Worksite } from '@/types'
 import {
-  LogIn, Plus, CheckCircle, Loader, Edit2, AlertCircle,
+  LogIn, LogOut as LogOutIcon, Plus, CheckCircle, Loader, Edit2, AlertCircle,
   ChevronLeft, ChevronRight, BarChart2, CalendarDays, Calendar,
-  MapPin, ChevronsUpDown, Check, AlertTriangle as AlertIcon, ClipboardList,
+  MapPin, ChevronsUpDown, Check, AlertTriangle as AlertIcon, ClipboardList, Users,
 } from 'lucide-react'
 import ChecklistDebutModal from '@/components/ChecklistDebutModal'
 
@@ -693,6 +693,7 @@ export default function EquipePage() {
   const [departPause,  setDepartPause]  = useState('0')
   const [departSaving, setDepartSaving] = useState(false)
   const [savingArr,    setSavingArr]    = useState<string | null>(null)
+  const [savingAll,    setSavingAll]    = useState(false)
 
   const isToday    = dateSel === todayStr()
   const opEnCours  = operations.find(o => o.status === 'en_cours') ?? null
@@ -715,7 +716,7 @@ export default function EquipePage() {
     const today = todayStr()
     const [{ data: users }, { data: te, error: teErr }, { data: wsList }, { data: opsList }, { data: clInst }] = await Promise.all([
       supabase.from('users').select('*').in('role', ['operator', 'chef']).or('archived.is.null,archived.eq.false').order('name'),
-      supabase.from('timeentries').select('*').eq('date', dateSel),
+      supabase.from('timeentries').select('*').eq('date', dateSel).eq('worksite_id', worksite.id),
       supabase.from('worksites').select('id, name, client, status').neq('status', 'termine').order('created_at', { ascending: false }),
       supabase.from('operations').select('id, worksite_id, type, status').eq('status', 'en_cours'),
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
@@ -728,7 +729,7 @@ export default function EquipePage() {
     const userIds = new Set(usersData.map(u => u.id))
     const list = allEntries.filter(e => userIds.has(e.user_id))
 
-    setOperateurs(usersData)
+    setOperateurs(usersData.filter(u => !u.current_worksite_id || u.current_worksite_id === worksite!.id))
     setEntries(list)
     setAllWorksites((wsList ?? []) as Worksite[])
     setActiveOps((opsList ?? []) as ActiveOp[])
@@ -771,6 +772,26 @@ export default function EquipePage() {
     await refresh()
   }
 
+  /* ── Pointer toute l'équipe d'un coup ── */
+  async function tousPresents() {
+    if (!isToday || checklistFaite === false) return
+    setSavingAll(true)
+    setErreur('')
+    const heure = nowHHMM() + ':00'
+    const sansPointage = operateurs.filter(op => !getEntry(op.id))
+    await Promise.all(sansPointage.map(async op => {
+      const opWsId  = wsOfOp(op)
+      const opActif = activeOpForWs(opWsId)
+      if (!opWsId || !opActif) return
+      await supabase.from('timeentries').insert({
+        user_id: op.id, worksite_id: opWsId, operation_id: opActif.id,
+        date: dateSel, clock_in: heure, source: 'tablette',
+      })
+    }))
+    setSavingAll(false)
+    await refresh()
+  }
+
   /* ── Affecter un opérateur à un chantier ── */
   async function affecter(wsId: string) {
     if (!affectModal || affectSaving) return
@@ -790,8 +811,14 @@ export default function EquipePage() {
     setDepartPause('0')
   }
 
-  async function confirmerDepart(entryId: string) {
+  async function confirmerDepart(entryId: string, clockIn: string) {
     if (!departOut) { setErreur('Heure de départ requise.'); return }
+    const [iH, iM] = clockIn.split(':').map(Number)
+    const [oH, oM] = departOut.split(':').map(Number)
+    if (oH * 60 + oM <= iH * 60 + iM) {
+      setErreur("L'heure de départ doit être après l'heure d'arrivée.")
+      return
+    }
     setDepartSaving(true)
     setErreur('')
 
@@ -852,6 +879,11 @@ export default function EquipePage() {
   /* ── Valider la feuille ── */
   async function validerFeuille() {
     if (!chef) return
+    const sansDepart = entries.filter(e => !e.clock_out)
+    if (sansDepart.length > 0) {
+      setErreur(`${sansDepart.length} opérateur(s) sont encore pointés (départ non enregistré). Enregistre leur départ avant de valider.`)
+      return
+    }
     const ids = entries.filter(e => !e.validated_at).map(e => e.id)
     if (ids.length === 0) return
     const { error } = await supabase
@@ -863,6 +895,190 @@ export default function EquipePage() {
   }
 
   const total = entries.reduce((s, e) => s + (calcHeures(e) ?? 0), 0)
+
+  function renderOpCard(op: User) {
+    const e          = getEntry(op.id)
+    const enCours    = !!e?.clock_in && !e?.clock_out
+    const aFini      = !!e?.clock_in && !!e?.clock_out
+    const heures     = e ? calcHeures(e) : null
+    const showDepart = departOpId === op.id
+    const opWsId     = wsOfOp(op)
+    const opWsName   = allWorksites.find(w => w.id === opWsId)?.name ?? null
+    const opActif    = activeOpForWs(opWsId)
+    const wsEnDefaut = opWsId === worksite?.id
+
+    return (
+      <div className="card" style={{ padding: '1rem' }}>
+        {/* Nom + badges */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
+          <div style={{
+            width: '2.4rem', height: '2.4rem', borderRadius: '50%', flexShrink: 0,
+            background: enCours ? 'var(--color-ydem-light)' : aFini ? '#dcfce7' : '#f1f5f9',
+            color: enCours ? 'var(--color-ydem-dark)' : aFini ? '#16a34a' : '#6b7f8f',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: '0.78rem', fontWeight: 700,
+          }}>
+            {op.initials}
+          </div>
+          <div style={{ flex: 1 }}>
+            <p style={{ margin: 0, fontWeight: 700, fontSize: '1rem' }}>{op.name}</p>
+            <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.1rem', flexWrap: 'wrap' }}>
+              {enCours && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>En cours</span>}
+              {aFini   && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#dcfce7', color: '#16a34a', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Terminé</span>}
+              {e?.source === 'manuelle' && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#ffedd5', color: 'var(--color-alerte-orange)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Manuel</span>}
+              {e?.corrected_at && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#f3e8ff', color: '#6b21a8', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Corrigé</span>}
+            </div>
+          </div>
+          {e && !feuilleOk && (
+            <button onClick={() => { setDepartOpId(null); setModal({ kind: 'corriger', op, entry: e }) }}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.45rem', cursor: 'pointer', padding: '0.35rem 0.65rem', color: 'var(--color-texte-doux)', fontSize: '0.78rem', fontWeight: 600, minHeight: '2.2rem' }}>
+              <Edit2 size={14} /> Corriger
+            </button>
+          )}
+        </div>
+
+        {/* Chantier assigné */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', background: opActif ? 'var(--color-fond)' : '#fff7ed', borderRadius: '0.55rem', border: `1px solid ${opActif ? 'var(--color-bordure)' : '#fed7aa'}` }}>
+          <MapPin size={14} color={opActif ? 'var(--color-ydem-dark)' : '#d97706'} style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-texte)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {opWsName ?? (wsEnDefaut ? worksite?.name : '—')}
+              {wsEnDefaut && <span style={{ marginLeft: '0.35rem', fontSize: '0.65rem', color: 'var(--color-texte-doux)', fontWeight: 400 }}>(défaut)</span>}
+            </p>
+            {opActif ? (
+              <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--color-ydem-dark)', fontWeight: 600 }}>
+                ▶ {OPERATION_LABELS[opActif.type as OperationType] ?? opActif.type} en cours
+              </p>
+            ) : (
+              <p style={{ margin: 0, fontSize: '0.7rem', color: '#d97706', fontWeight: 600 }}>
+                ⚠ Pas d'opération ouverte
+              </p>
+            )}
+          </div>
+          {allWorksites.length > 1 && (
+            <button onClick={() => setAffectModal({ op })}
+              style={{ background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.4rem', cursor: 'pointer', padding: '0.25rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.72rem', color: 'var(--color-texte-doux)', fontWeight: 600, flexShrink: 0 }}>
+              <ChevronsUpDown size={13} /> Changer
+            </button>
+          )}
+        </div>
+
+        {/* Horaires */}
+        {e && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', marginBottom: '0.75rem', background: 'var(--color-fond)', borderRadius: '0.65rem', overflow: 'hidden', border: '1px solid var(--color-bordure)' }}>
+            {[
+              { label: 'ARRIVÉE', val: fmt(e.clock_in) },
+              { label: 'DÉPART',  val: fmt(e.clock_out), muted: !e.clock_out },
+              { label: 'TOTAL',   val: heures !== null ? fmtH(heures) : '—', muted: heures === null },
+            ].map(({ label, val, muted }, i) => (
+              <div key={label} style={{ padding: '0.6rem 0.75rem', borderRight: i < 2 ? '1px solid var(--color-bordure)' : 'none' }}>
+                <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--color-texte-doux)', fontWeight: 700 }}>{label}</p>
+                <p style={{ margin: '0.1rem 0 0', fontSize: '1.05rem', fontWeight: 700, color: muted ? 'var(--color-texte-doux)' : 'var(--color-texte)' }}>{val}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {e && (e.pause_min ?? 0) > 0 && (
+          <p style={{ margin: '0 0 0.5rem', fontSize: '0.78rem', color: 'var(--color-texte-doux)', textAlign: 'right' }}>
+            Pause : {e.pause_min} min
+          </p>
+        )}
+
+        {/* Traçabilité */}
+        {e && (e.corrected_at || e.source === 'manuelle') && (
+          <div style={{ marginBottom: '0.65rem', padding: '0.45rem 0.75rem', borderRadius: '0.5rem', background: e.corrected_at ? '#faf5ff' : '#fff7ed', border: `1px solid ${e.corrected_at ? '#d8b4fe' : '#fed7aa'}` }}>
+            <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, color: e.corrected_at ? '#6b21a8' : '#c2410c' }}>
+              {e.corrected_at
+                ? `Corrigé par ${operateurs.find(u => u.id === e.corrected_by)?.name ?? 'Chef'} — ${formatDateHeure(e.corrected_at)}`
+                : 'Saisie manuelle (tablette absente)'
+              }
+            </p>
+            {e.correction_reason && (
+              <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: 'var(--color-texte-doux)' }}>
+                Motif : {e.correction_reason}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Actions */}
+        {!feuilleOk && (
+          !e ? (
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              {isToday && checklistFaite !== false && opActif && (
+                <button className="btn btn-primary btn-lg" style={{ flex: 3 }}
+                  onClick={() => arrivee(op)} disabled={savingArr === op.id}>
+                  {savingArr === op.id
+                    ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                    : <><LogIn size={18} /> Pointer l'arrivée</>
+                  }
+                </button>
+              )}
+              {isToday && checklistFaite === false && (
+                <div style={{ flex: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', background: '#fff7ed', borderRadius: '0.65rem', padding: '0.75rem', border: '1.5px solid #fb923c', minHeight: '3.5rem' }}>
+                  <ClipboardList size={15} color="#c2410c" />
+                  <span style={{ fontSize: '0.78rem', color: '#9a3412', fontWeight: 600 }}>Checklist du matin requise</span>
+                </div>
+              )}
+              {isToday && checklistFaite !== false && !opActif && (
+                <div style={{ flex: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', background: '#f1f5f9', borderRadius: '0.65rem', padding: '0.75rem', border: '1.5px solid var(--color-bordure)', minHeight: '3.5rem' }}>
+                  <AlertCircle size={15} color="#94a3b8" />
+                  <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>Ouvrir une opération d'abord</span>
+                </div>
+              )}
+              <button className="btn btn-secondary" style={{ flex: isToday ? 1 : undefined, minHeight: '3.5rem', width: isToday ? undefined : '100%' }}
+                onClick={() => setModal({ kind: 'manuel', op })} title="Saisie manuelle">
+                <Plus size={17} />
+                {!isToday && <span style={{ marginLeft: '0.4rem', fontSize: '0.85rem' }}>Saisie manuelle</span>}
+              </button>
+            </div>
+
+          ) : enCours && !showDepart ? (
+            <button className="btn btn-lg btn-full" style={{ background: '#16a34a', color: '#fff' }}
+              onClick={() => ouvrirDepart(op.id)}>
+              <LogOutIcon size={18} /> Pointer le départ
+            </button>
+
+          ) : enCours && showDepart ? (
+            <div style={{ background: 'var(--color-ydem-light)', borderRadius: '0.75rem', padding: '0.85rem', marginTop: '0.25rem' }}>
+              <p style={{ margin: '0 0 0.65rem', fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
+                Confirmer le départ
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.65rem' }}>
+                <div>
+                  <p style={{ margin: '0 0 0.25rem', fontSize: '0.75rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>HEURE DE DÉPART</p>
+                  <input type="time" value={departOut} onChange={ev => setDepartOut(ev.target.value)} style={{ ...inp, width: '100%' }} />
+                </div>
+                <div>
+                  <p style={{ margin: '0 0 0.25rem', fontSize: '0.75rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>PAUSE (min)</p>
+                  <input type="number" min="0" step="15" value={departPause} onChange={ev => setDepartPause(ev.target.value)} style={{ ...inp, width: '100%' }} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button className="btn btn-secondary" style={{ flex: 1, minHeight: '3rem' }}
+                  onClick={() => setDepartOpId(null)} disabled={departSaving}>
+                  Annuler
+                </button>
+                <button className="btn btn-lg" style={{ flex: 2, background: '#16a34a', color: '#fff' }}
+                  onClick={() => confirmerDepart(e!.id, e!.clock_in)} disabled={departSaving}>
+                  {departSaving
+                    ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                    : '✓ Enregistrer le départ'
+                  }
+                </button>
+              </div>
+            </div>
+
+          ) : aFini ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#16a34a', fontSize: '0.88rem', fontWeight: 600, paddingTop: '0.25rem' }}>
+              <CheckCircle size={17} /> Journée enregistrée
+            </div>
+          ) : null
+        )}
+      </div>
+    )
+  }
 
   const inp: React.CSSProperties = {
     padding: '0.55rem 0.65rem', fontSize: '1rem',
@@ -926,7 +1142,10 @@ export default function EquipePage() {
                 {labelDate(dateSel)}
               </p>
               {!isToday && (
-                <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--color-texte-doux)' }}>Lecture / correction possible</p>
+                <button onClick={() => setDateSel(todayStr())}
+                  style={{ background: 'rgba(255,255,255,0.6)', border: 'none', borderRadius: '0.4rem', padding: '0.15rem 0.6rem', marginTop: '0.15rem', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
+                  ← Aujourd'hui
+                </button>
               )}
             </div>
             <button
@@ -998,209 +1217,43 @@ export default function EquipePage() {
             </div>
           )}
 
-          {/* Cartes opérateurs */}
+          {/* Bouton "Toute l'équipe est là" */}
+          {isToday && checklistFaite !== false && operateurs.some(op => !getEntry(op.id) && activeOpForWs(wsOfOp(op))) && (
+            <button
+              onClick={tousPresents}
+              disabled={savingAll}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.9rem 1rem', background: '#166534', color: '#fff', border: 'none', borderRadius: '0.75rem', fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer', minHeight: '3rem', boxShadow: '0 2px 8px rgba(22,101,52,0.25)' }}
+            >
+              {savingAll
+                ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                : <><Users size={18} /> Toute l'équipe est là</>
+              }
+            </button>
+          )}
+
+          {/* Cartes opérateurs — groupés : en cours / terminés en premier, non-pointés en bas */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1.25rem' }}>
-            {operateurs.map(op => {
-              const e           = getEntry(op.id)
-              const enCours     = !!e?.clock_in && !e?.clock_out
-              const aFini       = !!e?.clock_in && !!e?.clock_out
-              const heures      = e ? calcHeures(e) : null
-              const showDepart  = departOpId === op.id
-
-              const opWsId      = wsOfOp(op)
-              const opWsName    = allWorksites.find(w => w.id === opWsId)?.name ?? null
-              const opActif     = activeOpForWs(opWsId)
-              const wsEnDefaut  = opWsId === worksite?.id
-
-              return (
-                <div key={op.id} className="card" style={{ padding: '1rem' }}>
-                  {/* Nom + badges */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-                    <div style={{
-                      width: '2.4rem', height: '2.4rem', borderRadius: '50%', flexShrink: 0,
-                      background: enCours ? 'var(--color-ydem-light)' : aFini ? '#dcfce7' : '#f1f5f9',
-                      color: enCours ? 'var(--color-ydem-dark)' : aFini ? '#16a34a' : '#6b7f8f',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '0.78rem', fontWeight: 700,
-                    }}>
-                      {op.initials}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <p style={{ margin: 0, fontWeight: 700, fontSize: '1rem' }}>{op.name}</p>
-                      <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.1rem', flexWrap: 'wrap' }}>
-                        {enCours && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>En cours</span>}
-                        {aFini   && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#dcfce7', color: '#16a34a', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Terminé</span>}
-                        {e?.source === 'manuelle' && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#ffedd5', color: 'var(--color-alerte-orange)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Manuel</span>}
-                        {e?.corrected_at && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#f3e8ff', color: '#6b21a8', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Corrigé</span>}
+            {(() => {
+              const presents  = operateurs.filter(op => !!getEntry(op.id))
+              const absents   = operateurs.filter(op => !getEntry(op.id))
+              const groupes   = [...presents, ...absents]
+              const separateur = presents.length > 0 && absents.length > 0
+              return groupes.map((op, idx) => {
+                const showSep = separateur && idx === presents.length
+                return (
+                  <div key={op.id}>
+                    {showSep && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: '0.25rem 0 0.25rem' }}>
+                        <div style={{ flex: 1, height: '1px', background: 'var(--color-bordure)' }} />
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Non pointés</span>
+                        <div style={{ flex: 1, height: '1px', background: 'var(--color-bordure)' }} />
                       </div>
-                    </div>
-                    {/* Bouton correction toujours accessible (sauf feuille validée) */}
-                    {e && !feuilleOk && (
-                      <button onClick={() => { setDepartOpId(null); setModal({ kind: 'corriger', op, entry: e }) }}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.35rem', color: 'var(--color-texte-doux)' }}>
-                        <Edit2 size={17} />
-                      </button>
                     )}
+                    {renderOpCard(op)}
                   </div>
-
-                  {/* ── Chantier assigné ── */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', background: opActif ? 'var(--color-fond)' : '#fff7ed', borderRadius: '0.55rem', border: `1px solid ${opActif ? 'var(--color-bordure)' : '#fed7aa'}` }}>
-                    <MapPin size={14} color={opActif ? 'var(--color-ydem-dark)' : '#d97706'} style={{ flexShrink: 0 }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ margin: 0, fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-texte)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {opWsName ?? (wsEnDefaut ? worksite?.name : '—')}
-                        {wsEnDefaut && <span style={{ marginLeft: '0.35rem', fontSize: '0.65rem', color: 'var(--color-texte-doux)', fontWeight: 400 }}>(défaut)</span>}
-                      </p>
-                      {opActif ? (
-                        <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--color-ydem-dark)', fontWeight: 600 }}>
-                          ▶ {OPERATION_LABELS[opActif.type as OperationType] ?? opActif.type} en cours
-                        </p>
-                      ) : (
-                        <p style={{ margin: 0, fontSize: '0.7rem', color: '#d97706', fontWeight: 600 }}>
-                          ⚠ Pas d'opération ouverte
-                        </p>
-                      )}
-                    </div>
-                    {allWorksites.length > 1 && (
-                      <button
-                        onClick={() => setAffectModal({ op })}
-                        style={{ background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.4rem', cursor: 'pointer', padding: '0.25rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.72rem', color: 'var(--color-texte-doux)', fontWeight: 600, flexShrink: 0 }}
-                      >
-                        <ChevronsUpDown size={13} /> Changer
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Horaires */}
-                  {e && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', marginBottom: '0.75rem', background: 'var(--color-fond)', borderRadius: '0.65rem', overflow: 'hidden', border: '1px solid var(--color-bordure)' }}>
-                      {[
-                        { label: 'ARRIVÉE', val: fmt(e.clock_in) },
-                        { label: 'DÉPART',  val: fmt(e.clock_out), muted: !e.clock_out },
-                        { label: 'TOTAL',   val: heures !== null ? fmtH(heures) : '—', muted: heures === null },
-                      ].map(({ label, val, muted }, i) => (
-                        <div key={label} style={{ padding: '0.6rem 0.75rem', borderRight: i < 2 ? '1px solid var(--color-bordure)' : 'none' }}>
-                          <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--color-texte-doux)', fontWeight: 700 }}>{label}</p>
-                          <p style={{ margin: '0.1rem 0 0', fontSize: '1.05rem', fontWeight: 700, color: muted ? 'var(--color-texte-doux)' : 'var(--color-texte)' }}>{val}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {e && (e.pause_min ?? 0) > 0 && (
-                    <p style={{ margin: '0 0 0.5rem', fontSize: '0.78rem', color: 'var(--color-texte-doux)', textAlign: 'right' }}>
-                      Pause : {e.pause_min} min
-                    </p>
-                  )}
-
-                  {/* Traçabilité correction / saisie manuelle */}
-                  {e && (e.corrected_at || e.source === 'manuelle') && (
-                    <div style={{ marginBottom: '0.65rem', padding: '0.45rem 0.75rem', borderRadius: '0.5rem', background: e.corrected_at ? '#faf5ff' : '#fff7ed', border: `1px solid ${e.corrected_at ? '#d8b4fe' : '#fed7aa'}` }}>
-                      <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, color: e.corrected_at ? '#6b21a8' : '#c2410c' }}>
-                        {e.corrected_at
-                          ? `Corrigé par ${operateurs.find(u => u.id === e.corrected_by)?.name ?? 'Chef'} — ${formatDateHeure(e.corrected_at)}`
-                          : 'Saisie manuelle (tablette absente)'
-                        }
-                      </p>
-                      {e.correction_reason && (
-                        <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: 'var(--color-texte-doux)' }}>
-                          Motif : {e.correction_reason}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* ── Actions ── */}
-                  {!feuilleOk && (
-                    !e ? (
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        {/* "Pointer l'arrivée" : uniquement aujourd'hui, checklist faite ET opération ouverte */}
-                        {isToday && checklistFaite !== false && opActif && (
-                          <button className="btn btn-primary btn-lg" style={{ flex: 3 }}
-                            onClick={() => arrivee(op)} disabled={savingArr === op.id}>
-                            {savingArr === op.id
-                              ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                              : <><LogIn size={18} /> Pointer l'arrivée</>
-                            }
-                          </button>
-                        )}
-                        {/* Bloqué : checklist non faite */}
-                        {isToday && checklistFaite === false && (
-                          <div style={{ flex: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', background: '#fff7ed', borderRadius: '0.65rem', padding: '0.75rem', border: '1.5px solid #fb923c', minHeight: '3.5rem' }}>
-                            <ClipboardList size={15} color="#c2410c" />
-                            <span style={{ fontSize: '0.78rem', color: '#9a3412', fontWeight: 600 }}>
-                              Checklist du matin requise
-                            </span>
-                          </div>
-                        )}
-                        {/* Bloqué : pas d'opération ouverte */}
-                        {isToday && checklistFaite !== false && !opActif && (
-                          <div style={{ flex: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', background: '#f1f5f9', borderRadius: '0.65rem', padding: '0.75rem', border: '1.5px solid var(--color-bordure)', minHeight: '3.5rem' }}>
-                            <AlertCircle size={15} color="#94a3b8" />
-                            <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
-                              Ouvrir une opération d'abord
-                            </span>
-                          </div>
-                        )}
-                        {/* Saisie manuelle : toujours accessible (pour les dates passées ou régularisation) */}
-                        <button className="btn btn-secondary" style={{ flex: isToday ? 1 : undefined, minHeight: '3.5rem', width: isToday ? undefined : '100%' }}
-                          onClick={() => setModal({ kind: 'manuel', op })} title="Saisie manuelle">
-                          <Plus size={17} />
-                          {!isToday && <span style={{ marginLeft: '0.4rem', fontSize: '0.85rem' }}>Saisie manuelle</span>}
-                        </button>
-                      </div>
-
-                    ) : enCours && !showDepart ? (
-                      <button
-                        className="btn btn-lg btn-full"
-                        style={{ background: '#16a34a', color: '#fff' }}
-                        onClick={() => ouvrirDepart(op.id)}
-                      >
-                        Pointer le départ
-                      </button>
-
-                    ) : enCours && showDepart ? (
-                      <div style={{ background: 'var(--color-ydem-light)', borderRadius: '0.75rem', padding: '0.85rem', marginTop: '0.25rem' }}>
-                        <p style={{ margin: '0 0 0.65rem', fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
-                          Confirmer le départ
-                        </p>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.65rem' }}>
-                          <div>
-                            <p style={{ margin: '0 0 0.25rem', fontSize: '0.75rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>HEURE DE DÉPART</p>
-                            <input type="time" value={departOut} onChange={ev => setDepartOut(ev.target.value)} style={{ ...inp, width: '100%' }} />
-                          </div>
-                          <div>
-                            <p style={{ margin: '0 0 0.25rem', fontSize: '0.75rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>PAUSE (min)</p>
-                            <input type="number" min="0" step="15" value={departPause} onChange={ev => setDepartPause(ev.target.value)} style={{ ...inp, width: '100%' }} />
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <button className="btn btn-secondary" style={{ flex: 1, minHeight: '3rem' }}
-                            onClick={() => setDepartOpId(null)} disabled={departSaving}>
-                            Annuler
-                          </button>
-                          <button
-                            className="btn btn-lg" style={{ flex: 2, background: '#16a34a', color: '#fff' }}
-                            onClick={() => confirmerDepart(e!.id)} disabled={departSaving}
-                          >
-                            {departSaving
-                              ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                              : '✓ Enregistrer le départ'
-                            }
-                          </button>
-                        </div>
-                      </div>
-
-                    ) : aFini ? (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#16a34a', fontSize: '0.88rem', fontWeight: 600, paddingTop: '0.25rem' }}>
-                        <CheckCircle size={17} /> Journée enregistrée
-                      </div>
-                    ) : null
-                  )}
-                </div>
-              )
-            })}
-
+                )
+              })
+            })()}
             {operateurs.length === 0 && (
               <div className="card" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--color-texte-doux)' }}>
                 <p style={{ margin: 0 }}>Aucun membre d'équipe trouvé.</p>
@@ -1223,11 +1276,13 @@ export default function EquipePage() {
             </div>
           )}
 
-          {/* Valider la feuille */}
+          {/* Valider la feuille — en bas */}
           {entries.length > 0 && !feuilleOk && (
-            <button className="btn btn-primary btn-lg btn-full" onClick={validerFeuille}>
-              <CheckCircle size={20} /> Valider la feuille du {isToday ? 'jour' : labelDate(dateSel).split(' ').slice(0, 2).join(' ')}
-            </button>
+            <div style={{ position: 'sticky', bottom: 0, paddingBottom: '0.75rem', paddingTop: '0.25rem', background: 'var(--color-surface)', borderTop: '1px solid var(--color-bordure)' }}>
+              <button className="btn btn-primary btn-lg btn-full" onClick={validerFeuille}>
+                <CheckCircle size={20} /> Valider la feuille du {isToday ? 'jour' : labelDate(dateSel).split(' ').slice(0, 2).join(' ')}
+              </button>
+            </div>
           )}
         </>
       )}

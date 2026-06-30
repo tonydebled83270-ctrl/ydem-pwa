@@ -27,6 +27,7 @@ export default function ValiderPage() {
   const [showPin,       setShowPin]       = useState(false)
   const [pinErreur,     setPinErreur]     = useState<string | null>(null)
   const [pinLoading,    setPinLoading]    = useState(false)
+  const [validationOk,  setValidationOk]  = useState(false)
   const [showPinCloture, setShowPinCloture] = useState(false)
   const [pinClotureErr,  setPinClotureErr]  = useState<string | null>(null)
   const [clotureLoading, setClotureLoading] = useState(false)
@@ -41,6 +42,7 @@ export default function ValiderPage() {
 
   const opEnCours      = operations.find(o => o.status === 'en_cours') ?? null
   const photosRequises = opEnCours ? (PHOTOS_OBLIGATOIRES[opEnCours.type as OperationType] ?? []) : []
+  const suivante       = opEnCours ? (operations.find(o => o.order === opEnCours.order + 1 && o.status === 'a_venir') ?? null) : null
 
   /* Si l'opération n'a pas de photos obligatoires, les photos sont toujours OK */
   useEffect(() => {
@@ -59,28 +61,31 @@ export default function ValiderPage() {
     }
 
     /* 1. Marque l'opération comme terminée */
+    const now = new Date().toISOString()
     const { error } = await supabase
       .from('operations')
-      .update({
-        status:       'terminee',
-        validated_at: new Date().toISOString(),
-        validated_by: user.id,
-      })
+      .update({ status: 'terminee', validated_at: now, validated_by: user.id })
       .eq('id', opEnCours.id)
 
     if (error) { setPinErreur('Erreur. Réessaie.'); setPinLoading(false); return }
 
     /* 2. Démarre automatiquement la suivante si elle existe */
-    const suivante = operations.find(o => o.order === opEnCours.order + 1)
     if (suivante?.status === 'a_venir') {
       await supabase
         .from('operations')
-        .update({ status: 'en_cours', started_at: new Date().toISOString() })
+        .update({ status: 'en_cours', started_at: now })
         .eq('id', suivante.id)
     }
 
+    /* 3. Journal */
+    void supabase.from('journal').insert({
+      type: 'operation_validate', author: user.id, role: user.role, at: now,
+      action: `Validation — ${opLabel(opEnCours)}`, detail: worksite?.name,
+    })
+
     setPinLoading(false); setShowPin(false)
-    refresh()
+    setValidationOk(true)
+    setTimeout(() => { setValidationOk(false); refresh() }, 1800)
   }
 
   async function cloturerChantier(pin: string) {
@@ -98,6 +103,10 @@ export default function ValiderPage() {
     if (error) { setPinClotureErr('Erreur. Réessaie.'); return }
     setShowPinCloture(false)
     setClotureDone(true)
+    void supabase.from('journal').insert({
+      type: 'cloture_chantier', author: user.id, role: user.role, at: new Date().toISOString(),
+      action: `Clôture — ${worksite.name}`,
+    })
     refresh()
   }
 
@@ -114,7 +123,7 @@ export default function ValiderPage() {
     if (!error) {
       setReserveOk(true)
       setReserveTitre('')
-      setTimeout(() => { setReserveOk(false); setShowReserve(false) }, 1500)
+      setTimeout(() => { setReserveOk(false); setShowReserve(false) }, 3000)
     }
   }
 
@@ -161,7 +170,7 @@ export default function ValiderPage() {
                   {operations.map(op => (
                     <div key={op.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', color: '#166534' }}>
                       <CheckCircle size={14} color="#16a34a" style={{ flexShrink: 0 }} />
-                      {op.custom_label ?? op.type}
+                      {opLabel(op)}
                     </div>
                   ))}
                 </div>
@@ -193,6 +202,7 @@ export default function ValiderPage() {
                 </p>
                 <p style={{ margin: '0 0 1rem', fontSize: '0.82rem', color: '#c2410c' }}>
                   Cette action marque le chantier comme <strong>terminé</strong>. Il ne sera plus visible dans les listes actives. Confirme avec ton PIN.
+                  <br /><strong>⚠ Cette action est irréversible.</strong>
                 </p>
                 <button
                   onClick={() => { setShowPinCloture(true); setPinClotureErr(null) }}
@@ -229,6 +239,16 @@ export default function ValiderPage() {
       </div>
     )
   }
+
+  if (validationOk) return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60svh', gap: '1rem' }}>
+      <CheckCircle size={60} color="#16a34a" />
+      <p style={{ fontWeight: 700, fontSize: '1.2rem', color: '#14532d', margin: 0 }}>Opération validée ✓</p>
+      <p style={{ fontSize: '0.9rem', color: 'var(--color-texte-doux)', margin: 0, textAlign: 'center' }}>
+        {suivante ? `« ${opLabel(suivante)} » démarre maintenant.` : 'Toutes les opérations sont terminées.'}
+      </p>
+    </div>
+  )
 
   return (
     <div>
@@ -358,7 +378,9 @@ export default function ValiderPage() {
       {showPin && (
         <PinModal
           titre={`Valider — ${opLabel(opEnCours)}`}
-          description="Saisis ton PIN chef pour confirmer. La prochaine opération démarrera automatiquement."
+          description={suivante
+            ? `Saisis ton PIN pour confirmer. Étape suivante : « ${opLabel(suivante)} » démarrera automatiquement.`
+            : 'Saisis ton PIN pour confirmer. C\'est la dernière opération.'}
           onConfirm={confirmerValidation}
           onCancel={() => setShowPin(false)}
           erreur={pinErreur}

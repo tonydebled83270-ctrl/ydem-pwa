@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { OPERATION_LABELS, type OperationType } from '@/types'
@@ -7,14 +7,15 @@ import { Plus, Loader, ChevronRight, Clock, CheckCircle, Package, AlertTriangle 
 
 /* ── helpers ── */
 function computeActualHours(entries: { clock_in: string; clock_out: string | null; pause_min: number | null }[]): number {
-  return entries
-    .filter(e => e.clock_out)
-    .reduce((sum, e) => {
-      const t1 = new Date(e.clock_in).getTime()
-      const t2 = new Date(e.clock_out as string).getTime()
-      if (isNaN(t1) || isNaN(t2) || t2 <= t1) return sum
-      return sum + Math.max(0, (t2 - t1) / 3600000 - (e.pause_min ?? 0) / 60)
-    }, 0)
+  let total = 0
+  for (const e of entries) {
+    if (!e.clock_in || !e.clock_out) continue
+    const [iH, iM] = e.clock_in.split(':').map(Number)
+    const [oH, oM] = e.clock_out.split(':').map(Number)
+    if (isNaN(iH) || isNaN(oH)) continue
+    total += Math.max(0, (oH * 60 + oM - iH * 60 - iM - (e.pause_min ?? 0)) / 60)
+  }
+  return total
 }
 
 function groupBy<T>(arr: T[], key: keyof T): Record<string, T[]> {
@@ -75,6 +76,7 @@ interface WorksiteKPI extends Worksite {
   consomVoyant:       Voyant
   worstOverruns:      OpOverrun[]
   nbReservesCrit:     number
+  blocageActif:       boolean
 }
 
 /* ── page ── */
@@ -84,8 +86,7 @@ export default function VueEnsemblePage() {
   const [loading,   setLoading]   = useState(true)
   const [filtre,    setFiltre]    = useState<'tous' | 'en_cours' | 'termine'>('tous')
 
-  useEffect(() => {
-    async function load() {
+  const load = useCallback(async () => {
       const { data: ws } = await supabase
         .from('worksites')
         .select('*')
@@ -96,7 +97,7 @@ export default function VueEnsemblePage() {
       const wsIds = ws.map(w => w.id)
 
       /* Une seule requête par type — bien plus rapide que N requêtes */
-      const [{ data: allOps }, { data: allTe }, { data: allConsPlanned }, { data: allConsVar }, { data: allResCrit }] = await Promise.all([
+      const [{ data: allOps }, { data: allTe }, { data: allConsPlanned }, { data: allConsVar }, { data: allResCrit }, { data: allBlocages }] = await Promise.all([
         supabase
           .from('operations')
           .select('id, worksite_id, type, status, planned_hours')
@@ -119,6 +120,11 @@ export default function VueEnsemblePage() {
           .in('worksite_id', wsIds)
           .eq('status', 'ouverte')
           .eq('severity', 'critique'),
+        supabase
+          .from('blocages')
+          .select('worksite_id')
+          .in('worksite_id', wsIds)
+          .is('resolved_at', null),
       ])
 
       const opsByWs         = groupBy(allOps         ?? [], 'worksite_id')
@@ -126,6 +132,7 @@ export default function VueEnsemblePage() {
       const consPlannedByWs = groupBy(allConsPlanned ?? [], 'worksite_id')
       const consVarByWs     = groupBy(allConsVar     ?? [], 'worksite_id')
       const resCritByWs     = groupBy(allResCrit     ?? [], 'worksite_id')
+      const blocagesByWs    = groupBy(allBlocages    ?? [], 'worksite_id')
 
       const enrichis: WorksiteKPI[] = ws.map(w => {
         const ops         = opsByWs[w.id]         ?? []
@@ -159,14 +166,23 @@ export default function VueEnsemblePage() {
           consomVoyant:   consommablesVoyant(totalConsP, totalConsE),
           worstOverruns,
           nbReservesCrit: (resCritByWs[w.id] ?? []).length,
+          blocageActif:   (blocagesByWs[w.id] ?? []).length > 0,
         } as WorksiteKPI
       })
 
       setChantiers(enrichis)
       setLoading(false)
-    }
-    load()
   }, [])
+
+  useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === 'visible') load()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [load])
 
   /* Compteurs globaux */
   const nbEnCours   = chantiers.filter(c => c.status === 'en_cours').length
@@ -185,6 +201,25 @@ export default function VueEnsemblePage() {
           <Plus size={17} /> Nouveau
         </button>
       </div>
+
+      {/* Blocages actifs */}
+      {!loading && chantiers.some(c => c.blocageActif && c.status !== 'termine') && (
+        <div style={{ background: '#fee2e2', border: '2px solid #dc2626', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+            <AlertTriangle size={18} color="#dc2626" />
+            <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#7f1d1d' }}>
+              {chantiers.filter(c => c.blocageActif && c.status !== 'termine').length} blocage{chantiers.filter(c => c.blocageActif && c.status !== 'termine').length > 1 ? 's' : ''} actif{chantiers.filter(c => c.blocageActif && c.status !== 'termine').length > 1 ? 's' : ''}
+            </span>
+          </div>
+          {chantiers.filter(c => c.blocageActif && c.status !== 'termine').map(c => (
+            <button key={c.id} onClick={() => navigate(`/direction/chantier/${c.id}`)}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.6)', border: 'none', borderRadius: '0.5rem', padding: '0.5rem 0.75rem', width: '100%', cursor: 'pointer', textAlign: 'left', marginBottom: '0.35rem', boxSizing: 'border-box' }}>
+              <span style={{ flex: 1, fontWeight: 600, fontSize: '0.85rem', color: '#7f1d1d' }}>{c.name}</span>
+              <ChevronRight size={14} color="#dc2626" />
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* KPI globaux */}
       {!loading && chantiers.length > 0 && (
@@ -360,6 +395,14 @@ export default function VueEnsemblePage() {
                     <span style={{ background: '#fee2e2', color: '#dc2626', borderRadius: '999px', padding: '0.1rem 0.55rem', fontSize: '0.7rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
                       {c.nbReservesCrit} ouverte{c.nbReservesCrit > 1 ? 's' : ''}
                     </span>
+                  </div>
+                )}
+
+                {/* Blocage actif */}
+                {c.blocageActif && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.4rem', padding: '0.35rem 0.65rem', background: '#fee2e2', borderRadius: '0.45rem', border: '1px solid #fca5a5' }}>
+                    <AlertTriangle size={13} color="#dc2626" style={{ flexShrink: 0 }} />
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#dc2626' }}>Blocage chantier actif</span>
                   </div>
                 )}
               </button>
