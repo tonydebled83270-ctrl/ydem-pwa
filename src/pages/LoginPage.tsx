@@ -96,7 +96,6 @@ export default function LoginPage() {
             </p>
           )}
 
-          {/* Connexion réussie mais profil manquant = SQL pas encore lancé */}
           {profileError && !error && (
             <div role="alert" style={{ fontSize: '0.85rem', padding: '0.75rem', background: '#fef9c3', border: '1px solid #fde047', borderRadius: '0.5rem' }}>
               <strong>Compte reconnu, mais profil introuvable.</strong>
@@ -126,28 +125,6 @@ export default function LoginPage() {
         </div>
       </form>
 
-      {/* Note de démo — À SUPPRIMER EN PRODUCTION */}
-      <div
-        style={{
-          marginTop: '2rem',
-          padding: '0.75rem 1rem',
-          background: '#fef9c3',
-          border: '1px solid #fde047',
-          borderRadius: '0.75rem',
-          maxWidth: '400px',
-          width: '100%',
-          fontSize: '0.8rem',
-          color: '#713f12',
-        }}
-      >
-        <strong>⚠️ Données de démonstration — À supprimer en production</strong>
-        <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
-          <li>Opérateur : <code>op1@ydem.fr</code> / <code>demo1234</code></li>
-          <li>Chef : <code>chef@ydem.fr</code> / <code>demo1234</code> — PIN : <code>1234</code></li>
-          <li>Direction : <code>direction@ydem.fr</code> / <code>demo1234</code></li>
-          <li>Admin : <code>admin@ydem.fr</code> / <code>demo1234</code></li>
-        </ul>
-      </div>
     </div>
   )
 }
