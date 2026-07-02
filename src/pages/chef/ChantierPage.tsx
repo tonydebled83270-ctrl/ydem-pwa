@@ -263,18 +263,17 @@ export default function ChefChantierPage() {
     </div>
   )
 
-  /* Alertes actives */
+  /* Alertes actives — ordre sévérité : rouge > orange > jaune */
   type Alerte = { type: string; label: string; color: string; bg: string; onClick?: () => void }
   const alertes: Alerte[] = [
     stats.blocageActif
       ? { type: 'blocage', label: 'Blocage chantier actif', color: '#7f1d1d', bg: '#fee2e2', onClick: () => navigate('/chef/signalements') }
       : null,
-    null, /* checklist visible directement en haut */
-    (stats.operateursPresents < stats.operateursTotal && stats.operateursTotal > 0)
-      ? { type: 'pointage', label: `${stats.operateursTotal - stats.operateursPresents} opérateur(s) non pointé(s)`, color: '#92400e', bg: '#fef3c7', onClick: () => navigate('/chef/equipe') }
-      : null,
     stats.nbReservesOuvertes > 0
       ? { type: 'reserves', label: `${stats.nbReservesOuvertes} réserve(s) ouverte(s)`, color: '#9a3412', bg: '#fff7ed', onClick: () => navigate('/chef/valider') }
+      : null,
+    (stats.operateursPresents < stats.operateursTotal && stats.operateursTotal > 0)
+      ? { type: 'pointage', label: `${stats.operateursTotal - stats.operateursPresents} opérateur(s) non pointé(s)`, color: '#92400e', bg: '#fef3c7', onClick: () => navigate('/chef/equipe') }
       : null,
   ].filter(Boolean) as Alerte[]
 
@@ -518,14 +517,10 @@ export default function ChefChantierPage() {
             </span>
           </div>
           {stats.blocageActif.description && (
-            <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: '#7f1d1d', lineHeight: 1.4 }}>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#7f1d1d', lineHeight: 1.4 }}>
               {stats.blocageActif.description}
             </p>
           )}
-          <button className="btn btn-lg btn-full" style={{ background: '#dc2626', color: '#fff', minHeight: '48px' }}
-            onClick={() => navigate('/chef/signalements')}>
-            Voir le signalement →
-          </button>
         </div>
       )}
 

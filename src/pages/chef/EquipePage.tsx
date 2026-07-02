@@ -1226,7 +1226,7 @@ export default function EquipePage() {
             >
               {savingAll
                 ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                : <><Users size={18} /> Toute l'équipe est là</>
+                : <><Users size={18} /> Pointer toute l'équipe</>
               }
             </button>
           )}

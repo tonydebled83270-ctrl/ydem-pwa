@@ -86,7 +86,7 @@ function StatsPanel({ nbActive, total, alertesCount, navigate, isDemo, debitTota
   onCloture: () => void; anyActive: boolean
 }) {
   return (
-    <aside style={{ width: 196, flexShrink: 0, background: '#f8fafc', borderLeft: '1px solid #e2e8f0', padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 10, position: 'sticky', top: 0, alignSelf: 'flex-start', maxHeight: 'calc(100svh - 130px)', overflowY: 'auto' }}>
+    <aside className="install-aside" style={{ width: 196, flexShrink: 0, background: '#f8fafc', borderLeft: '1px solid #e2e8f0', padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 10, position: 'sticky', top: 0, alignSelf: 'flex-start', maxHeight: 'calc(100svh - 130px)', overflowY: 'auto' }}>
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 14px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
         <p style={{ margin: '0 0 4px', fontSize: '0.61rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>Sableuses actives</p>
         <p style={{ margin: 0, fontSize: '2.6rem', fontWeight: 900, lineHeight: 1, color: nbActive > 0 ? '#3FA0D6' : '#cbd5e1' }}>
@@ -514,7 +514,7 @@ export default function VueInstallationPage() {
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'flex-start' }}>
+        <div className="install-main-row" style={{ display: 'flex', alignItems: 'flex-start' }}>
 
           {/* ═════════════ CONTENU PRINCIPAL ═════════════ */}
           <div style={{ flex: 1, padding: '18px 16px 36px', minWidth: 0 }}>
@@ -532,7 +532,7 @@ export default function VueInstallationPage() {
 
             {/* ══ CONTENEUR + TRÉMIES ══ */}
             <SectionTitle>Conteneur & Trémies</SectionTitle>
-            <div style={{ display: 'flex', gap: 12, marginBottom: 18, alignItems: 'stretch' }}>
+            <div className="install-tremies-row" style={{ display: 'flex', gap: 12, marginBottom: 18, alignItems: 'stretch' }}>
 
               {/* Trémie 1 */}
               {tremies[0] && (
@@ -597,7 +597,7 @@ export default function VueInstallationPage() {
 
             {/* ══ SABLEUSES ══ */}
             <SectionTitle>Équipements de la chaîne</SectionTitle>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 18 }}>
+            <div className="install-sableuses-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 18 }}>
               {sableuses.map(sb => (
                 <div key={sb.id} style={{ background: '#fff', borderRadius: 14, overflow: 'hidden', border: `1.5px solid ${sb.status === 'running' ? '#bbf7d0' : '#e2e8f0'}`, boxShadow: sb.status === 'running' ? '0 2px 10px rgba(22,163,74,0.12)' : '0 2px 6px rgba(0,0,0,0.05)' }}>
                   <div style={{ height: 160, background: sb.status === 'running' ? '#f0fdf4' : '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: `1px solid ${sb.status === 'running' ? '#dcfce7' : '#f1f5f9'}` }}>
@@ -639,7 +639,7 @@ export default function VueInstallationPage() {
 
             {/* ══ SUPPORT ══ */}
             <SectionTitle>Support — Alimentation & Filtration</SectionTitle>
-            <div style={{ display: 'flex', gap: 12, marginBottom: 18 }}>
+            <div className="install-support-row" style={{ display: 'flex', gap: 12, marginBottom: 18 }}>
 
               {/* Compresseur */}
               <div style={{ flex: 1, background: '#fff', borderRadius: 14, overflow: 'hidden', border: '1.5px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
@@ -737,7 +737,17 @@ export default function VueInstallationPage() {
         </div>
       )}
 
-      <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
+      <style>{`
+        @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+        @media(max-width:767px){
+          .install-aside{ display:none !important; }
+          .install-main-row{ flex-direction:column; }
+          .install-sableuses-grid{ grid-template-columns:repeat(2,1fr) !important; }
+          .install-tremies-row{ flex-wrap:wrap; }
+          .install-tremies-row > *{ width:100% !important; flex-shrink:unset !important; min-width:0; }
+          .install-support-row{ flex-direction:column; }
+        }
+      `}</style>
     </div>
   )
 }

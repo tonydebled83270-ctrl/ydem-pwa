@@ -257,7 +257,23 @@ export default function OperationPage() {
           </div>
         </div>
       )}
-      {aFini && heures !== null && (
+      {aFini && heures !== null && nbPhotosMq > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: '#fff7ed', border: '2px solid #fb923c', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
+          <Camera size={20} color="#ea580c" style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <p style={{ margin: 0, fontWeight: 800, fontSize: '0.95rem', color: '#9a3412' }}>
+              Journée pointée — {nbPhotosMq} action{nbPhotosMq > 1 ? 's' : ''} restante{nbPhotosMq > 1 ? 's' : ''}
+            </p>
+            <p style={{ margin: '0.1rem 0 0', fontSize: '0.78rem', color: '#c2410c' }}>
+              {nbPhotosMq} photo{nbPhotosMq > 1 ? 's' : ''} obligatoire{nbPhotosMq > 1 ? 's' : ''} à prendre avant que le chef puisse valider
+            </p>
+          </div>
+          <button onClick={() => navigate('/operateur/photos')} style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.4rem 0.75rem', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            Prendre →
+          </button>
+        </div>
+      )}
+      {aFini && heures !== null && nbPhotosMq === 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
           <CheckCircle size={20} color="#16a34a" style={{ flexShrink: 0 }} />
           <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem', color: '#14532d' }}>
@@ -301,8 +317,13 @@ export default function OperationPage() {
           </div>
         </div>
       ) : (
-        <div className="card" style={{ marginBottom: '1rem', textAlign: 'center', padding: '1.5rem', color: 'var(--color-texte-doux)' }}>
-          <p style={{ margin: 0 }}>Aucune opération en cours pour l'instant.</p>
+        <div className="card" style={{ marginBottom: '1rem', textAlign: 'center', padding: '2rem 1.25rem' }}>
+          <Tablet size={36} color="var(--color-ydem)" style={{ margin: '0 auto 0.75rem', display: 'block' }} />
+          <p style={{ margin: '0 0 0.4rem', fontWeight: 700, color: 'var(--color-texte)' }}>En attente du chef</p>
+          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
+            Le chef doit démarrer une opération depuis sa tablette.<br />
+            Elle s'affichera ici automatiquement.
+          </p>
         </div>
       )}
 
@@ -355,7 +376,7 @@ export default function OperationPage() {
               {nbPhotosMq} photo{nbPhotosMq > 1 ? 's' : ''} obligatoire{nbPhotosMq > 1 ? 's' : ''} manquante{nbPhotosMq > 1 ? 's' : ''}
             </p>
             <p style={{ margin: '0.1rem 0 0', fontSize: '0.75rem', color: '#c2410c' }}>
-              Le chef ne peut pas valider l'opération sans elles
+              Le chef ne peut pas valider l'opération sans {nbPhotosMq > 1 ? 'elles' : 'elle'}
             </p>
           </div>
           <ChevronRight size={16} color="#ea580c" style={{ flexShrink: 0 }} />

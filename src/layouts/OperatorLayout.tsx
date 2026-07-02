@@ -7,6 +7,7 @@ import type { Worksite } from '@/types'
 import BlocageModal from '@/components/BlocageModal'
 import ViewSwitcher from '@/components/ViewSwitcher'
 import OfflineBanner from '@/components/OfflineBanner'
+import DemoBanner from '@/components/DemoBanner'
 import logoYdem from '@/assets/logo-ydem.png'
 
 export default function OperatorLayout() {
@@ -93,7 +94,7 @@ export default function OperatorLayout() {
               >
                 <MapPin size={13} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
                 <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-ydem-dark)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {currentWs?.name ?? '—'}
+                  {(currentWs?.name ?? '').length > 24 ? '…' + (currentWs?.name ?? '').slice(-21) : (currentWs?.name ?? '—')}
                 </span>
                 {allWorksites.length > 1 && (
                   <ChevronsUpDown size={13} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
@@ -142,22 +143,24 @@ export default function OperatorLayout() {
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <ViewSwitcher current="operateur" />
           <button
-            style={{ minHeight: '2.2rem', padding: '0.3rem 0.6rem', fontSize: '0.78rem', gap: '0.3rem', background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 700 }}
+            style={{ minHeight: '48px', minWidth: '48px', padding: '0.3rem 0.7rem', fontSize: '0.82rem', gap: '0.3rem', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 700 }}
             onClick={() => setShowBlocage(true)}
           >
             <AlertTriangle size={14} />
-            Arrêt
+            Urgence
           </button>
+          <div style={{ width: '1px', height: '28px', background: 'var(--color-bordure)' }} />
           <button onClick={signOut} title="Déconnexion"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', color: 'var(--color-texte-doux)', minHeight: '48px', minWidth: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <LogOut size={18} />
           </button>
         </div>
       </header>
 
+      <DemoBanner />
       <OfflineBanner />
 
       {/* Contenu de la page active — outletKey force le re-mount quand le chantier change */}

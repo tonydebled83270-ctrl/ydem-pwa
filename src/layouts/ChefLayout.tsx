@@ -10,6 +10,7 @@ import BlocageModal from '@/components/BlocageModal'
 import ViewSwitcher from '@/components/ViewSwitcher'
 import OfflineBanner from '@/components/OfflineBanner'
 import BlockageBanner from '@/components/BlockageBanner'
+import DemoBanner from '@/components/DemoBanner'
 import logoYdem from '@/assets/logo-ydem.png'
 
 export default function ChefLayout() {
@@ -104,8 +105,8 @@ export default function ChefLayout() {
               }}
             >
               <MapPin size={13} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-ydem-dark)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {wsName}
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-ydem-dark)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', unicodeBidi: 'plaintext' }}>
+                {wsName.length > 24 ? '…' + wsName.slice(-21) : wsName}
               </span>
               {allWs.length > 1 && <ChevronsUpDown size={13} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />}
             </button>
@@ -143,22 +144,24 @@ export default function ChefLayout() {
         )}
 
         {/* Droite : actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <ViewSwitcher current="chef" />
           <button
-            style={{ minHeight: '2.4rem', padding: '0.4rem 0.85rem', fontSize: '0.85rem', gap: '0.35rem', background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 700 }}
+            style={{ minHeight: '48px', minWidth: '48px', padding: '0.4rem 0.85rem', fontSize: '0.85rem', gap: '0.35rem', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 700 }}
             onClick={() => setShowBlocage(true)}
           >
             <AlertTriangle size={16} />
-            Arrêt
+            Urgence
           </button>
+          <div style={{ width: '1px', height: '28px', background: 'var(--color-bordure)' }} />
           <button onClick={signOut} title="Déconnexion"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-texte-doux)' }}>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', color: 'var(--color-texte-doux)', minHeight: '48px', minWidth: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <LogOut size={18} />
           </button>
         </div>
       </header>
 
+      <DemoBanner />
       <OfflineBanner />
       <BlockageBanner />
 
