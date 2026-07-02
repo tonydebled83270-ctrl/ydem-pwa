@@ -283,6 +283,14 @@ export default function SignalementsPage() {
                   </div>
                 )}
 
+                {(r as { photo_url?: string }).photo_url && (
+                  <a href={(r as { photo_url?: string }).photo_url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginBottom: '0.5rem' }}>
+                    <img src={(r as { photo_url?: string }).photo_url} alt="Photo signalement"
+                      style={{ width: '100%', maxHeight: '180px', objectFit: 'cover', borderRadius: '0.55rem', display: 'block', border: '1px solid var(--color-bordure)' }} />
+                    <p style={{ margin: '0.25rem 0 0', fontSize: '0.72rem', color: 'var(--color-texte-doux)' }}>Appuie pour agrandir</p>
+                  </a>
+                )}
+
                 <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--color-texte-doux)' }}>
                   Par <strong>{r.user_name ?? '—'}</strong>
                   {r.worksite_name ? ` · ${r.worksite_name}` : ''}
