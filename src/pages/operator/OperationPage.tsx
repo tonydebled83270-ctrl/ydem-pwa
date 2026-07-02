@@ -6,6 +6,7 @@ import { OPERATION_LABELS, PHOTOS_OBLIGATOIRES, type OperationType } from '@/typ
 import type { TimeEntry } from '@/types'
 import { Loader, Clock, CheckCircle, Tablet, ChevronDown, ChevronUp, Camera, ChevronRight, ClipboardList, X } from 'lucide-react'
 import ChecklistFinWidget from '@/components/ChecklistFinWidget'
+import ActionAttendue from '@/components/ActionAttendue'
 import { useNavigate } from 'react-router-dom'
 
 /* ─── Helpers ──────────────────────────────────────────────── */
@@ -233,6 +234,23 @@ export default function OperationPage() {
   const enCours = !!entry?.clock_in && !entry?.clock_out
   const aFini   = !!entry?.clock_in && !!entry?.clock_out
 
+  /* Action prioritaire à afficher en haut */
+  type ActionNow = { niveau: 'urgence' | 'action' | 'ok'; titre: string; detail?: string; btn?: string; dest?: string } | null
+  const actionNow: ActionNow = (() => {
+    if (!opEnCours) return null
+    if (!entry?.clock_in)
+      return { niveau: 'action', titre: 'Tu n'es pas encore pointé', detail: 'Demande au chef de te pointer sur sa tablette.' }
+    if (nbPhotosMq > 0)
+      return { niveau: 'action', titre: `${nbPhotosMq} photo${nbPhotosMq > 1 ? 's' : ''} obligatoire${nbPhotosMq > 1 ? 's' : ''} à prendre`, detail: 'Le chef ne pourra pas valider l\'opération sans elles.', btn: 'Prendre →', dest: '/operateur/photos' }
+    if (checklistFaite === false)
+      return { niveau: 'action', titre: 'Checklist qualité à compléter', detail: 'Coche les points de fin d\'opération.', btn: 'Checklist →', dest: '/operateur/checklist' }
+    if (enCours)
+      return { niveau: 'ok', titre: 'Opération en cours — tout est OK', detail: 'Continue le travail. Pense aux photos en fin d\'étape.' }
+    if (aFini)
+      return { niveau: 'ok', titre: 'Journée terminée', detail: heures ? `${fmtH(heures)} pointées.` : undefined }
+    return null
+  })()
+
   if (wsLoading || loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '3rem', color: 'var(--color-texte-doux)' }}>
       <Loader size={28} style={{ animation: 'spin 1s linear infinite' }} />
@@ -294,6 +312,17 @@ export default function OperationPage() {
             <X size={16} />
           </button>
         </div>
+      )}
+
+      {/* Action attendue maintenant */}
+      {actionNow && (
+        <ActionAttendue
+          niveau={actionNow.niveau}
+          titre={actionNow.titre}
+          detail={actionNow.detail}
+          btnLabel={actionNow.btn}
+          onAction={actionNow.dest ? () => navigate(actionNow.dest!) : undefined}
+        />
       )}
 
       {/* Opération en cours */}

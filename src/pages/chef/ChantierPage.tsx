@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import PinModal from '@/components/PinModal'
 import ChecklistDebutModal from '@/components/ChecklistDebutModal'
+import ActionAttendue from '@/components/ActionAttendue'
 
 const STATUT_CONFIG: Record<OperationStatus, { label: string; couleur: string; bg: string }> = {
   a_venir:  { label: 'À venir',  couleur: '#6b7f8f', bg: '#f1f5f9' },
@@ -277,6 +278,23 @@ export default function ChefChantierPage() {
       : null,
   ].filter(Boolean) as Alerte[]
 
+  /* Action prioritaire chef — montrée quand le guide est fermé */
+  type ChefAction = { niveau: 'urgence' | 'action' | 'ok'; titre: string; detail?: string; btn?: string; onBtn?: () => void } | null
+  const chefAction: ChefAction = (() => {
+    if (statsLoading) return null
+    if (stats.blocageActif)
+      return { niveau: 'urgence', titre: 'Blocage actif — équipe arrêtée', detail: 'Lève le blocage pour que les opérateurs puissent reprendre.', btn: 'Voir', onBtn: () => navigate('/chef/signalements') }
+    if (stats.checklistFaite === false && !opEnCours)
+      return { niveau: 'action', titre: 'Checklist du matin à faire', detail: 'Obligatoire avant de démarrer l\'opération.', btn: 'Faire', onBtn: () => setShowChecklistDebut(true) }
+    if (!opEnCours && prochaineDemarrable)
+      return { niveau: 'action', titre: `Démarre — ${opLabel(prochaineDemarrable)}`, detail: 'Lance l\'opération avec ton PIN pour que l\'équipe puisse commencer.', btn: 'Démarrer', onBtn: () => ouvrirAction(prochaineDemarrable, 'demarrer') }
+    if (opEnCours && stats.operateursPresents === 0 && stats.operateursTotal > 0)
+      return { niveau: 'action', titre: 'Aucun opérateur pointé', detail: `${stats.operateursTotal} opérateur${stats.operateursTotal > 1 ? 's' : ''} sur le chantier — pense à les pointer.`, btn: 'Pointer', onBtn: () => navigate('/chef/equipe') }
+    if (opEnCours && stats.operateursPresents > 0 && new Date().getHours() >= 16)
+      return { niveau: 'action', titre: `Pense à valider en fin de journée`, detail: `${opLabel(opEnCours)} — valide avant que les opérateurs partent.`, btn: 'Valider', onBtn: () => navigate('/chef/valider') }
+    return null
+  })()
+
   return (
     <div>
 
@@ -299,6 +317,17 @@ export default function ChefChantierPage() {
           </div>
         </div>
       </div>
+
+      {/* ── Action attendue maintenant (chef) — visible quand guide fermé ── */}
+      {chefAction && !guideOpen && (
+        <ActionAttendue
+          niveau={chefAction.niveau}
+          titre={chefAction.titre}
+          detail={chefAction.detail}
+          btnLabel={chefAction.btn}
+          onAction={chefAction.onBtn}
+        />
+      )}
 
       {/* ── 2. Guide démarrage journée (repliable) ── */}
       <div className="card" style={{ marginBottom: '0.75rem', padding: '0.85rem 1rem' }}>
