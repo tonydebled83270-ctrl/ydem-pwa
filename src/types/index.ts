@@ -196,6 +196,8 @@ export interface Photo {
   url: string
   taken_by: string | null
   taken_at: string
+  legende: string | null
+  visible_client: boolean
 }
 
 export interface Reserve {
@@ -210,6 +212,9 @@ export interface Reserve {
   created_by: string | null
   created_at: string
   resolved_at: string | null
+  resolved_by: string | null
+  resolution_photo_url: string | null
+  resolution_note: string | null
 }
 
 export interface Request {

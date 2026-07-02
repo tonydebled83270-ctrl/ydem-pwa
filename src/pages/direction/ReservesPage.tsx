@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import type { Reserve } from '@/types'
-import { AlertCircle, CheckCircle, Loader, Filter } from 'lucide-react'
+import { AlertCircle, CheckCircle, Loader, Filter, Camera, X } from 'lucide-react'
 
 type Filtre = 'toutes' | 'ouverte' | 'traitee'
 
-const SEV_CONFIG: Record<string, { label: string; bg: string; color: string }> = {
-  faible:   { label: 'Faible',   bg: '#dcfce7', color: '#15803d' },
-  moyenne:  { label: 'Moyenne',  bg: '#fef9c3', color: '#92400e' },
-  critique: { label: 'Critique', bg: '#fee2e2', color: '#dc2626' },
+const SEV_CONFIG: Record<string, { label: string; bg: string; color: string; border: string }> = {
+  faible:   { label: 'Faible',   bg: '#dcfce7', color: '#15803d', border: '#86efac' },
+  moyenne:  { label: 'Moyenne',  bg: '#fef9c3', color: '#92400e', border: '#fde047' },
+  critique: { label: 'Critique', bg: '#fee2e2', color: '#dc2626', border: '#fca5a5' },
 }
 
 interface ReserveEnrichie extends Reserve {
@@ -18,12 +18,28 @@ interface ReserveEnrichie extends Reserve {
   creator_name?:    string
 }
 
+/* État local du formulaire de résolution par réserve */
+interface ResolutionState {
+  note:         string
+  photoFile:    File | null
+  photoPreview: string | null
+  saving:       boolean
+  erreur:       string
+}
+
+function emptyResolution(): ResolutionState {
+  return { note: '', photoFile: null, photoPreview: null, saving: false, erreur: '' }
+}
+
 export default function ReservesPage() {
   const { user } = useAuth()
-  const [reserves, setReserves] = useState<ReserveEnrichie[]>([])
-  const [loading,  setLoading]  = useState(true)
-  const [filtre,   setFiltre]   = useState<Filtre>('ouverte')
-  const [treating, setTreating] = useState<string | null>(null)
+  const [reserves,   setReserves]   = useState<ReserveEnrichie[]>([])
+  const [loading,    setLoading]    = useState(true)
+  const [filtre,     setFiltre]     = useState<Filtre>('ouverte')
+  /* id de la réserve dont le panel de résolution est ouvert */
+  const [resolving,  setResolving]  = useState<string | null>(null)
+  /* état du formulaire de résolution */
+  const [resoState,  setResoState]  = useState<ResolutionState>(emptyResolution())
 
   async function load() {
     setLoading(true)
@@ -56,22 +72,68 @@ export default function ReservesPage() {
 
   useEffect(() => { load() }, [])
 
-  async function marquerTraitee(id: string) {
+  function ouvrirResolution(id: string) {
+    setResolving(id)
+    setResoState(emptyResolution())
+  }
+
+  function handlePhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setResoState(s => ({ ...s, photoFile: file, photoPreview: URL.createObjectURL(file) }))
+  }
+
+  async function confirmerTraitee(reserve: ReserveEnrichie) {
     if (!user) return
-    setTreating(id)
+    const isCritique = reserve.severity === 'critique'
+
+    /* Photo obligatoire pour les réserves critiques */
+    if (isCritique && !resoState.photoFile) {
+      setResoState(s => ({ ...s, erreur: 'Une photo de preuve est obligatoire pour les réserves critiques.' }))
+      return
+    }
+
+    setResoState(s => ({ ...s, saving: true, erreur: '' }))
+
+    let resolution_photo_url: string | null = null
+
+    if (resoState.photoFile) {
+      try {
+        const ext  = resoState.photoFile.name.split('.').pop() ?? 'jpg'
+        const path = `reserves/${reserve.worksite_id}/${reserve.id}_reso_${Date.now()}.${ext}`
+        const { data: up } = await supabase.storage.from('photos').upload(path, resoState.photoFile, { upsert: true })
+        if (up?.path) {
+          const { data: pub } = supabase.storage.from('photos').getPublicUrl(up.path)
+          resolution_photo_url = pub.publicUrl
+        }
+      } catch {
+        // photo ignorée si upload échoue
+      }
+    }
+
     const now = new Date().toISOString()
-    await supabase
-      .from('reserves')
-      .update({ status: 'traitee', resolved_at: now, resolved_by: user.id })
-      .eq('id', id)
-    const reserve = reserves.find(r => r.id === id)
+    await supabase.from('reserves').update({
+      status:               'traitee',
+      resolved_at:          now,
+      resolved_by:          user.id,
+      resolution_note:      resoState.note.trim() || null,
+      resolution_photo_url,
+    }).eq('id', reserve.id)
+
     void supabase.from('journal').insert({
       type: 'reserve_treated', author: user.id, role: user.role, at: now,
-      action: `Réserve traitée — ${reserve?.title ?? ''}`,
-      detail: { chantier: reserve?.worksite_name, reserve: reserve?.title, severite: reserve?.severity },
+      action: `Réserve traitée — ${reserve.title}`,
+      detail: {
+        chantier:  reserve.worksite_name,
+        reserve:   reserve.title,
+        severite:  reserve.severity,
+        avec_photo: !!resolution_photo_url,
+      },
     })
+
+    setResolving(null)
+    setResoState(emptyResolution())
     await load()
-    setTreating(null)
   }
 
   const filtrees = reserves.filter(r => {
@@ -104,9 +166,7 @@ export default function ReservesPage() {
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', alignItems: 'center' }}>
         <Filter size={16} color="var(--color-texte-doux)" />
         {(['ouverte', 'traitee', 'toutes'] as Filtre[]).map(f => (
-          <button
-            key={f}
-            onClick={() => setFiltre(f)}
+          <button key={f} onClick={() => setFiltre(f)}
             style={{
               padding: '0.35rem 0.85rem', borderRadius: '999px', border: '1.5px solid',
               borderColor: filtre === f ? 'var(--color-ydem)' : 'var(--color-bordure)',
@@ -114,8 +174,7 @@ export default function ReservesPage() {
               color:       filtre === f ? 'var(--color-ydem-dark)' : 'var(--color-texte-doux)',
               fontSize: '0.82rem', fontWeight: filtre === f ? 700 : 400,
               cursor: 'pointer', textTransform: 'capitalize',
-            }}
-          >
+            }}>
             {f}
           </button>
         ))}
@@ -136,22 +195,26 @@ export default function ReservesPage() {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           {filtrees.map(r => {
-            const sev        = r.severity ? SEV_CONFIG[r.severity] : null
-            const isTreating = treating === r.id
+            const sev         = r.severity ? SEV_CONFIG[r.severity] : null
+            const isCritique  = r.severity === 'critique'
+            const isResolving = resolving === r.id
 
             return (
-              <div key={r.id} className="card" style={{ opacity: r.status === 'traitee' ? 0.75 : 1 }}>
+              <div key={r.id} className="card"
+                style={{ opacity: r.status === 'traitee' ? 0.85 : 1, border: isResolving ? '2px solid var(--color-ydem)' : undefined }}>
+
+                {/* En-tête réserve */}
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', marginBottom: '0.4rem' }}>
                   <div style={{ flexShrink: 0, marginTop: '0.1rem', color: r.status === 'traitee' ? '#16a34a' : '#dc2626' }}>
                     {r.status === 'traitee' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
                   </div>
-                  <div style={{ flex: 1 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem' }}>{r.title}</p>
-                    <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--color-texte-doux)', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--color-texte-doux)' }}>
                       {r.worksite_name ?? '—'}
                       {r.creator_name ? ` · ${r.creator_name}` : ''}
                       {r.worksite_status === 'termine' && (
-                        <span style={{ background: '#f1f5f9', color: '#64748b', borderRadius: '999px', padding: '0.05rem 0.5rem', fontSize: '0.7rem', fontWeight: 600 }}>
+                        <span style={{ marginLeft: '0.4rem', background: '#f1f5f9', color: '#64748b', borderRadius: '999px', padding: '0.05rem 0.5rem', fontSize: '0.7rem', fontWeight: 600 }}>
                           Chantier terminé
                         </span>
                       )}
@@ -161,36 +224,126 @@ export default function ReservesPage() {
                     </p>
                   </div>
                   {sev && (
-                    <span style={{ background: sev.bg, color: sev.color, borderRadius: '999px', padding: '0.15rem 0.65rem', fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    <span style={{ background: sev.bg, color: sev.color, border: `1px solid ${sev.border}`, borderRadius: '999px', padding: '0.15rem 0.65rem', fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>
                       {sev.label}
                     </span>
                   )}
                 </div>
 
+                {/* Photo de création */}
                 {r.photo_url && (
-                  <img
-                    src={r.photo_url} alt="Photo réserve"
-                    style={{ width: '100%', maxHeight: '140px', objectFit: 'cover', borderRadius: '0.5rem', marginBottom: '0.5rem' }}
-                  />
+                  <a href={r.photo_url} target="_blank" rel="noopener noreferrer">
+                    <img src={r.photo_url} alt="Photo réserve"
+                      style={{ width: '100%', maxHeight: '140px', objectFit: 'cover', borderRadius: '0.5rem', marginBottom: '0.5rem', display: 'block' }} />
+                  </a>
                 )}
 
-                {r.status === 'ouverte' && (
-                  <button
-                    className="btn btn-lg btn-full"
-                    style={{ background: '#16a34a', color: '#fff', marginTop: '0.25rem' }}
-                    onClick={() => marquerTraitee(r.id)}
-                    disabled={isTreating}
-                  >
-                    {isTreating
-                      ? <Loader size={17} style={{ animation: 'spin 1s linear infinite' }} />
-                      : <><CheckCircle size={17} /> Marquer comme traitée</>}
+                {/* Résolution déjà faite */}
+                {r.status === 'traitee' && (
+                  <div style={{ marginTop: '0.35rem', paddingTop: '0.6rem', borderTop: '1px solid var(--color-bordure)' }}>
+                    <p style={{ margin: '0 0 0.35rem', fontSize: '0.78rem', color: '#16a34a', fontWeight: 700 }}>
+                      ✓ Traitée le {r.resolved_at ? new Date(r.resolved_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—'}
+                    </p>
+                    {r.resolution_note && (
+                      <p style={{ margin: '0 0 0.4rem', fontSize: '0.82rem', color: 'var(--color-texte)', fontStyle: 'italic', lineHeight: 1.4 }}>
+                        « {r.resolution_note} »
+                      </p>
+                    )}
+                    {r.resolution_photo_url && (
+                      <a href={r.resolution_photo_url} target="_blank" rel="noopener noreferrer">
+                        <img src={r.resolution_photo_url} alt="Preuve de résolution"
+                          style={{ width: '100%', maxHeight: '130px', objectFit: 'cover', borderRadius: '0.5rem', display: 'block', border: '2px solid #bbf7d0' }} />
+                        <p style={{ margin: '0.2rem 0 0', fontSize: '0.7rem', color: '#16a34a', fontWeight: 600 }}>Photo de preuve</p>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {/* Bouton ouvrir résolution */}
+                {r.status === 'ouverte' && !isResolving && (
+                  <button className="btn btn-lg btn-full"
+                    style={{ background: 'var(--color-ydem)', color: '#fff', marginTop: '0.5rem' }}
+                    onClick={() => ouvrirResolution(r.id)}>
+                    <CheckCircle size={17} /> Traiter cette réserve
                   </button>
                 )}
 
-                {r.status === 'traitee' && r.resolved_at && (
-                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#16a34a', fontWeight: 600 }}>
-                    Traitée le {new Date(r.resolved_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
-                  </p>
+                {/* Panel de résolution inline */}
+                {r.status === 'ouverte' && isResolving && (
+                  <div style={{ marginTop: '0.75rem', borderTop: '1.5px solid var(--color-ydem)', paddingTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-ydem-dark)' }}>
+                        Documenter la résolution
+                      </p>
+                      <button onClick={() => setResolving(null)}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-texte-doux)', padding: '0.2rem' }}>
+                        <X size={18} />
+                      </button>
+                    </div>
+
+                    {/* Note de résolution */}
+                    <div>
+                      <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                        Ce qui a été fait <span style={{ fontWeight: 400, color: 'var(--color-texte-doux)' }}>(optionnel)</span>
+                      </label>
+                      <textarea
+                        value={resoState.note}
+                        onChange={e => setResoState(s => ({ ...s, note: e.target.value }))}
+                        placeholder="Ex : Zone resablée et repeinte. Mesure DFT : 280 µm conforme."
+                        rows={2}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid var(--color-bordure)', fontSize: '0.88rem', fontFamily: 'inherit', resize: 'none' }}
+                      />
+                    </div>
+
+                    {/* Photo de preuve */}
+                    <div>
+                      <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                        Photo de preuve
+                        {isCritique
+                          ? <span style={{ color: '#dc2626', marginLeft: '0.3rem' }}>*obligatoire</span>
+                          : <span style={{ fontWeight: 400, color: 'var(--color-texte-doux)' }}> (fortement conseillée)</span>}
+                      </label>
+
+                      {resoState.photoPreview ? (
+                        <div style={{ position: 'relative' }}>
+                          <img src={resoState.photoPreview} alt="Aperçu"
+                            style={{ width: '100%', maxHeight: '160px', objectFit: 'cover', borderRadius: '0.55rem', display: 'block' }} />
+                          <button onClick={() => setResoState(s => ({ ...s, photoFile: null, photoPreview: null }))}
+                            style={{ position: 'absolute', top: '0.4rem', right: '0.4rem', background: 'rgba(0,0,0,0.6)', border: 'none', borderRadius: '999px', padding: '0.3rem', cursor: 'pointer', color: '#fff', display: 'flex', lineHeight: 0 }}>
+                            <X size={15} />
+                          </button>
+                        </div>
+                      ) : (
+                        <label style={{ display: 'block', cursor: 'pointer' }}>
+                          <input type="file" accept="image/*" capture="environment" onChange={handlePhoto} style={{ display: 'none' }} />
+                          <div style={{
+                            border: `2px dashed ${isCritique ? '#fca5a5' : 'var(--color-bordure)'}`,
+                            borderRadius: '0.65rem', padding: '1.25rem 1rem', textAlign: 'center',
+                            background: isCritique ? '#fff5f5' : 'var(--color-fond)',
+                          }}>
+                            <Camera size={28} color={isCritique ? '#dc2626' : 'var(--color-ydem)'} style={{ margin: '0 auto 0.4rem', display: 'block' }} />
+                            <p style={{ margin: 0, fontWeight: 600, fontSize: '0.85rem', color: isCritique ? '#dc2626' : 'var(--color-ydem-dark)' }}>
+                              {isCritique ? 'Prendre la photo de preuve (obligatoire)' : 'Prendre une photo'}
+                            </p>
+                          </div>
+                        </label>
+                      )}
+                    </div>
+
+                    {resoState.erreur && (
+                      <p style={{ margin: 0, color: '#dc2626', fontSize: '0.82rem', fontWeight: 600 }}>{resoState.erreur}</p>
+                    )}
+
+                    <button className="btn btn-lg btn-full"
+                      style={{ background: '#16a34a', color: '#fff', minHeight: '52px' }}
+                      onClick={() => confirmerTraitee(r)}
+                      disabled={resoState.saving}>
+                      {resoState.saving
+                        ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                        : <><CheckCircle size={18} /> Confirmer — Réserve traitée</>}
+                    </button>
+                  </div>
                 )}
               </div>
             )

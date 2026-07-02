@@ -144,12 +144,13 @@ export default function PhotosPage() {
   const [preview,      setPreview]      = useState<string | null>(null)
   const [fichier,      setFichier]      = useState<File | null>(null)
   const [commentaire,  setCommentaire]  = useState('')
-  const [uploading,    setUploading]    = useState(false)
-  const [uploadOk,     setUploadOk]     = useState(false)
-  const [erreur,       setErreur]       = useState('')
-  const [agrandie,     setAgrandie]     = useState<AgrandieData | null>(null)
-  const [fromGalerie,  setFromGalerie]  = useState(false)
-  const [showAllTypes, setShowAllTypes] = useState(false)
+  const [uploading,      setUploading]      = useState(false)
+  const [uploadOk,       setUploadOk]       = useState(false)
+  const [erreur,         setErreur]         = useState('')
+  const [agrandie,       setAgrandie]       = useState<AgrandieData | null>(null)
+  const [fromGalerie,    setFromGalerie]    = useState(false)
+  const [showAllTypes,   setShowAllTypes]   = useState(false)
+  const [visibleClient,  setVisibleClient]  = useState(false)
 
   const d     = new Date()
   const today = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
@@ -194,6 +195,9 @@ export default function PhotosPage() {
     setCommentaire(''); setErreur(''); setUploadOk(false)
     setFromGalerie(false)
     setShowAllTypes(false)
+    /* Photos obligatoires : incluses dans le rapport par défaut */
+    const isObligo = typeForce ? (opEnCours ? (PHOTOS_OBLIGATOIRES[opEnCours.type as OperationType] ?? []).some(o => o.type === typeForce) : false) : false
+    setVisibleClient(isObligo)
     if (typeForce) setTimeout(() => cameraRef.current?.click(), 60)
   }
 
@@ -212,7 +216,7 @@ export default function PhotosPage() {
     e.target.value = ''
   }
 
-  function recommencer() { setPreview(null); setFichier(null); setCommentaire(''); setErreur('') }
+  function recommencer() { setPreview(null); setFichier(null); setCommentaire(''); setErreur(''); setVisibleClient(false) }
 
   /* ── Upload ──────────────────────────────────────────────────── */
 
@@ -228,13 +232,15 @@ export default function PhotosPage() {
       if (upErr || !up) throw upErr ?? new Error('upload failed')
       const { data: pub } = supabase.storage.from('photos').getPublicUrl(up.path)
       const { error: dbErr } = await supabase.from('photos').insert({
-        worksite_id:  worksite.id,
-        operation_id: opEnCours?.id ?? null,
-        type:         typeChoisi,
-        url:          pub.publicUrl,
-        comment:      commentaire.trim() || null,
-        taken_by:     user.id,
-        taken_at:     new Date().toISOString(),
+        worksite_id:    worksite.id,
+        operation_id:   opEnCours?.id ?? null,
+        type:           typeChoisi,
+        url:            pub.publicUrl,
+        comment:        commentaire.trim() || null,
+        legende:        commentaire.trim() || null,
+        visible_client: visibleClient,
+        taken_by:       user.id,
+        taken_at:       new Date().toISOString(),
       })
       if (dbErr) throw dbErr
       setUploadOk(true)
@@ -394,13 +400,44 @@ export default function PhotosPage() {
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.28rem' }}>
-                      Commentaire <span style={{ fontWeight: 400, color: 'var(--color-texte-doux)' }}>(optionnel)</span>
+                      Légende <span style={{ fontWeight: 400, color: 'var(--color-texte-doux)' }}>(optionnel)</span>
                     </label>
                     <input value={commentaire} onChange={e => setCommentaire(e.target.value)}
-                      placeholder="Ex : 1ère couche, zone tribord, lot n°24056…"
+                      placeholder="Ex : 1ère couche tribord, rugosité Ra 75 µm, lot n°24056…"
                       maxLength={120}
                       style={{ width: '100%', boxSizing: 'border-box', padding: '0.55rem 0.7rem', borderRadius: '0.45rem', border: '1.5px solid var(--color-bordure)', fontSize: '0.88rem', fontFamily: 'inherit' }} />
                   </div>
+
+                  {/* Toggle visible dans le rapport client */}
+                  <button onClick={() => setVisibleClient(v => !v)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '0.6rem',
+                      background: visibleClient ? '#e8f4fc' : 'var(--color-fond)',
+                      border: `1.5px solid ${visibleClient ? 'var(--color-ydem)' : 'var(--color-bordure)'}`,
+                      borderRadius: '0.55rem', padding: '0.55rem 0.8rem',
+                      cursor: 'pointer', width: '100%', textAlign: 'left',
+                    }}>
+                    {/* Interrupteur visuel */}
+                    <div style={{
+                      width: 36, height: 20, borderRadius: 999, flexShrink: 0,
+                      background: visibleClient ? 'var(--color-ydem)' : '#cbd5e1',
+                      position: 'relative', transition: 'background 0.2s',
+                    }}>
+                      <div style={{
+                        position: 'absolute', top: 3, left: visibleClient ? 18 : 3,
+                        width: 14, height: 14, borderRadius: '50%', background: '#fff',
+                        transition: 'left 0.2s',
+                      }} />
+                    </div>
+                    <div>
+                      <p style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, color: visibleClient ? 'var(--color-ydem-dark)' : 'var(--color-texte)' }}>
+                        Inclure dans le rapport client
+                      </p>
+                      <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--color-texte-doux)' }}>
+                        {visibleClient ? 'Visible par le client dans le rapport final' : 'Photo interne uniquement'}
+                      </p>
+                    </div>
+                  </button>
 
                   {erreur && <p style={{ margin: 0, color: '#dc2626', fontSize: '0.8rem' }}>{erreur}</p>}
 
