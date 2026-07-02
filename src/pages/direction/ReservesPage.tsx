@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 import type { Reserve } from '@/types'
 import { AlertCircle, CheckCircle, Loader, Filter } from 'lucide-react'
 
@@ -18,6 +19,7 @@ interface ReserveEnrichie extends Reserve {
 }
 
 export default function ReservesPage() {
+  const { user } = useAuth()
   const [reserves, setReserves] = useState<ReserveEnrichie[]>([])
   const [loading,  setLoading]  = useState(true)
   const [filtre,   setFiltre]   = useState<Filtre>('ouverte')
@@ -55,11 +57,19 @@ export default function ReservesPage() {
   useEffect(() => { load() }, [])
 
   async function marquerTraitee(id: string) {
+    if (!user) return
     setTreating(id)
+    const now = new Date().toISOString()
     await supabase
       .from('reserves')
-      .update({ status: 'traitee', resolved_at: new Date().toISOString() })
+      .update({ status: 'traitee', resolved_at: now, resolved_by: user.id })
       .eq('id', id)
+    const reserve = reserves.find(r => r.id === id)
+    void supabase.from('journal').insert({
+      type: 'reserve_treated', author: user.id, role: user.role, at: now,
+      action: `Réserve traitée — ${reserve?.title ?? ''}`,
+      detail: { chantier: reserve?.worksite_name, reserve: reserve?.title, severite: reserve?.severity },
+    })
     await load()
     setTreating(null)
   }

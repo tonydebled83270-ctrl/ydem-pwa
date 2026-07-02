@@ -330,6 +330,7 @@ export default function OperationPage() {
               <ChecklistFinWidget
                 operationId={opForChecklist.id}
                 operationType={opForChecklist.type}
+                customChecklist={opForChecklist.step_checklist ?? undefined}
                 isChef={false}
               />
             </div>

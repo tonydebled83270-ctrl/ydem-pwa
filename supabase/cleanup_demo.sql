@@ -5,7 +5,11 @@
 -- ============================================================
 
 -- 1. Données liées au chantier de démo
-DELETE FROM public.journal;
+DELETE FROM public.journal
+WHERE detail->>'chantier' IS NOT NULL
+  AND (detail->>'chantier') IN (
+    SELECT name FROM public.worksites WHERE id = 'aaaaaaaa-0000-0000-0000-000000000001'
+  );
 DELETE FROM public.blocages            WHERE worksite_id = 'aaaaaaaa-0000-0000-0000-000000000001';
 DELETE FROM public.requests            WHERE worksite_id = 'aaaaaaaa-0000-0000-0000-000000000001';
 DELETE FROM public.reserves            WHERE worksite_id = 'aaaaaaaa-0000-0000-0000-000000000001';

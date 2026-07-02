@@ -163,7 +163,6 @@ export default function ChefChantierPage() {
       user_id: userId, worksite_id: worksite.id,
       operation_id: opEnCours?.id ?? null,
       date: todayStr(), clock_in: nowTime(), source: 'tablette',
-      server_timestamp: new Date().toISOString(),
     })
     await loadStats()
     setPointing(null)
@@ -230,6 +229,11 @@ export default function ChefChantierPage() {
       const { error: err } = await supabase.from('operations')
         .update({ status: 'en_cours', started_at: new Date().toISOString() }).eq('id', opCible.id)
       if (err) { setPinErreur('Erreur. Réessaie.'); setPinLoading(false); return }
+      void supabase.from('journal').insert({
+        type: 'operation_start', author: user.id, role: user.role, at: new Date().toISOString(),
+        action: `Démarrage — ${opCible.custom_label ?? opCible.type}`,
+        detail: { chantier: worksite?.name, operation: opCible.custom_label ?? opCible.type },
+      })
     }
     if (action === 'rouvrir') {
       const { error: err } = await supabase.from('operations')
@@ -238,6 +242,11 @@ export default function ChefChantierPage() {
       if (opEnCours) {
         await supabase.from('operations').update({ status: 'a_venir', started_at: null }).eq('id', opEnCours.id)
       }
+      void supabase.from('journal').insert({
+        type: 'operation_start', author: user.id, role: user.role, at: new Date().toISOString(),
+        action: `Réouverture — ${opCible.custom_label ?? opCible.type}`,
+        detail: { chantier: worksite?.name, operation: opCible.custom_label ?? opCible.type, reouverture: true },
+      })
     }
     setPinLoading(false); fermerModal(); refresh()
   }

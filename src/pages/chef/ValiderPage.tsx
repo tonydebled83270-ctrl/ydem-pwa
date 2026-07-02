@@ -80,7 +80,7 @@ export default function ValiderPage() {
     /* 3. Journal */
     void supabase.from('journal').insert({
       type: 'operation_validate', author: user.id, role: user.role, at: now,
-      action: `Validation — ${opLabel(opEnCours)}`, detail: worksite?.name,
+      action: `Validation — ${opLabel(opEnCours)}`, detail: { chantier: worksite?.name, operation: opLabel(opEnCours) },
     })
 
     setPinLoading(false); setShowPin(false)

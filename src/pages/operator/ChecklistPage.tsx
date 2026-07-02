@@ -52,6 +52,7 @@ export default function OperatorChecklistPage() {
       <ChecklistFinWidget
         operationId={opEnCours.id}
         operationType={opEnCours.type}
+        customChecklist={opEnCours.step_checklist ?? undefined}
         isChef={false}
       />
 
