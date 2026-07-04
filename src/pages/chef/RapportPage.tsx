@@ -84,7 +84,7 @@ async function buildContent(worksite: any, operations: Operation[]) {
     supabase.from('timeentries').select('*').eq('worksite_id', worksite.id),
     supabase.from('photos').select('id,operation_id,type,url,taken_at').eq('worksite_id', worksite.id).order('taken_at'),
     opIds.length > 0
-      ? supabase.from('measurements').select('operation_id,kind,value,unit,at').in('operation_id', opIds).order('at')
+      ? supabase.from('measurements').select('operation_id,kind,value,unit,photo_url,at').in('operation_id', opIds).order('at')
       : Promise.resolve({ data: [] }),
   ])
 
@@ -112,9 +112,11 @@ async function buildContent(worksite: any, operations: Operation[]) {
     const plannedD  = op.planned_days  ?? null
     const pctTemps  = plannedH && plannedH > 0 ? Math.min(Math.round((actualH / plannedH) * 100), 999) : null
     const opPhotos   = (photos ?? []).filter((p: any) => p.operation_id === op.id).slice(0, 3).map((p: any) => ({ url: p.url, type: p.type }))
-    const opMesures  = (measurements ?? []).filter((m: any) => m.operation_id === op.id)
-    const conditions = opMesures.length > 0
-      ? Object.fromEntries(opMesures.map((m: any) => [m.kind, { value: m.value, unit: m.unit, at: m.at }]))
+    const opMesures   = (measurements ?? []).filter((m: any) => m.operation_id === op.id)
+    const condMesures = opMesures.filter((m: any) => !m.kind.startsWith('positector'))
+    const positectorPdfs = opMesures.filter((m: any) => m.kind.startsWith('positector') && m.photo_url)
+    const conditions = condMesures.length > 0
+      ? Object.fromEntries(condMesures.map((m: any) => [m.kind, { value: m.value, unit: m.unit, at: m.at }]))
       : null
     const est        = estimatedDates[op.id]
     return {
@@ -122,6 +124,7 @@ async function buildContent(worksite: any, operations: Operation[]) {
       planned_h: plannedH, planned_d: plannedD,
       initial_h: op.initial_planned_hours ?? null, initial_d: op.initial_planned_days ?? null,
       actual_h: actualH, pct_temps: pctTemps, photos: opPhotos, conditions,
+      positector_pdfs: positectorPdfs.map((m: any) => ({ kind: m.kind, url: m.photo_url, at: m.at })),
       started_at:      (op as any).started_at   ?? null,
       validated_at:    (op as any).validated_at  ?? null,
       estimated_start: est?.start ?? null,
@@ -544,6 +547,17 @@ async function exportSuiviPDF(content: any, editState?: SuiviEditState) {
     const opComment = editState?.opComments[op.type] ?? ''
 
     const condLabels: Record<string, string> = { temp_air: 'Temp. air', temp_support: 'Temp. support', HR: 'Humidité', point_rosee: 'Point de rosée' }
+    const positectorBlock = (op.positector_pdfs ?? []).length > 0
+      ? `<div style="margin-top:6pt;padding:5pt 8pt;background:#f0f9ff;border-left:2pt solid #0ea5e9;font-size:7.5pt;color:#0369a1">
+          <span style="font-weight:700">Rapport Positector :</span>
+          ${(op.positector_pdfs as any[]).map((p: any, i: number) =>
+            `<a href="${p.url}" style="display:inline-flex;align-items:center;gap:3pt;margin-left:8pt;color:#0369a1;font-weight:700;text-decoration:underline" target="_blank">
+              📄 ${p.kind === 'positector_rugosite' ? 'Rugosité' : 'DFT'} ${i + 1}
+            </a>`
+          ).join('')}
+        </div>`
+      : ''
+
     const condBlock = op.conditions && (op.type === 'sablage' || op.type === 'peinture')
       ? `<div style="margin-top:6pt;padding:5pt 8pt;background:#f0f9ff;border-left:2pt solid #38bdf8;font-size:7.5pt;color:#0369a1;display:flex;flex-wrap:wrap;gap:4pt 12pt">
           <span style="font-weight:700;width:100%">Conditions météo à la validation :</span>
@@ -571,6 +585,7 @@ async function exportSuiviPDF(content: any, editState?: SuiviEditState) {
         : `<div style="font-size:7.5pt;color:#94a3b8;font-style:italic;margin-top:3pt">Aucune photo enregistrée pour cette étape.</div>`
       }
       ${condBlock}
+      ${positectorBlock}
       ${opComment ? `<div style="margin-top:8pt;padding:7pt 10pt;background:#f8fafc;border-left:2pt solid #94a3b8;font-size:8.5pt;color:#1e293b;line-height:1.6">${opComment.replace(/\n/g, '<br>')}</div>` : ''}
       <div style="border-bottom:.5pt solid #f1f5f9;margin-top:11pt"></div>
     </div>`

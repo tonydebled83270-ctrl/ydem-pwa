@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import {
   Camera, CheckCircle, Circle, Loader, X, Image as ImageIcon,
-  ChevronRight, Upload, RotateCcw, FlaskConical, Layers,
+  ChevronRight, Upload, RotateCcw, FlaskConical, Layers, FileText, ExternalLink,
 } from 'lucide-react'
 import { PHOTOS_OBLIGATOIRES, opLabel, type OperationType } from '@/types'
 
@@ -136,6 +136,7 @@ export default function PhotosPage() {
   const { worksite, operations } = useWorksite()
   const cameraRef                = useRef<HTMLInputElement>(null)
   const galleryRef               = useRef<HTMLInputElement>(null)
+  const pdfRef                   = useRef<HTMLInputElement>(null)
 
   const [photos,       setPhotos]       = useState<Photo[]>([])
   const [loading,      setLoading]      = useState(true)
@@ -151,6 +152,12 @@ export default function PhotosPage() {
   const [fromGalerie,    setFromGalerie]    = useState(false)
   const [showAllTypes,   setShowAllTypes]   = useState(false)
   const [visibleClient,  setVisibleClient]  = useState(false)
+
+  /* Rapport Positector PDF */
+  const [positectorPdfs, setPositectorPdfs] = useState<{ kind: string; url: string; at: string }[]>([])
+  const [uploadingPdf,   setUploadingPdf]   = useState(false)
+  const [pdfKindPending, setPdfKindPending] = useState<string | null>(null)
+  const [pdfErreur,      setPdfErreur]      = useState('')
 
   const d     = new Date()
   const today = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
@@ -174,13 +181,23 @@ export default function PhotosPage() {
   async function load() {
     if (!worksite) { setLoading(false); return }
     setLoading(true)
-    const { data } = await supabase
-      .from('photos')
-      .select('id, url, type, comment, taken_at, operation_id')
-      .eq('worksite_id', worksite.id)
-      .order('taken_at', { ascending: false })
-      .limit(300)
-    setPhotos((data ?? []) as Photo[])
+    const opId = operations.find(o => o.status === 'en_cours')?.id ?? null
+    const [{ data: ph }, { data: pdfs }] = await Promise.all([
+      supabase.from('photos').select('id, url, type, comment, taken_at, operation_id')
+        .eq('worksite_id', worksite.id).order('taken_at', { ascending: false }).limit(300),
+      opId
+        ? supabase.from('measurements').select('kind, photo_url, at')
+            .eq('operation_id', opId)
+            .in('kind', ['positector_rugosite', 'positector_dft'])
+            .not('photo_url', 'is', null)
+        : Promise.resolve({ data: [] }),
+    ])
+    setPhotos((ph ?? []) as Photo[])
+    setPositectorPdfs(
+      (pdfs ?? [])
+        .filter((m: any) => m.photo_url)
+        .map((m: any) => ({ kind: m.kind, url: m.photo_url, at: m.at }))
+    )
     setLoading(false)
   }
 
@@ -252,6 +269,43 @@ export default function PhotosPage() {
     setUploading(false)
   }
 
+  /* ── Upload Positector PDF ───────────────────────────────────── */
+
+  async function uploadPositector(file: File, kind: string) {
+    if (!user || !worksite || !opEnCours) return
+    setUploadingPdf(true); setPdfErreur('')
+    try {
+      const ext  = file.name.split('.').pop() ?? 'pdf'
+      const path = `positector/${worksite.id}/${opEnCours.id}_${kind}_${Date.now()}.${ext}`
+      const { data: up, error: upErr } = await supabase.storage
+        .from('photos')
+        .upload(path, file, { contentType: 'application/pdf', upsert: false })
+      if (upErr || !up) throw upErr ?? new Error('upload failed')
+      const { data: pub } = supabase.storage.from('photos').getPublicUrl(up.path)
+      const { error: dbErr } = await supabase.from('measurements').insert({
+        operation_id: opEnCours.id,
+        kind,
+        value:     0,
+        unit:      'pdf',
+        photo_url: pub.publicUrl,
+        at:        new Date().toISOString(),
+        by:        user.id,
+      })
+      if (dbErr) throw dbErr
+      await load()
+    } catch {
+      setPdfErreur('Envoi échoué. Vérifie ta connexion.')
+    }
+    setUploadingPdf(false); setPdfKindPending(null)
+  }
+
+  function handlePdfInput(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file || !pdfKindPending) return
+    e.target.value = ''
+    uploadPositector(file, pdfKindPending)
+  }
+
   /* ── Rendu ───────────────────────────────────────────────────── */
 
   return (
@@ -290,6 +344,58 @@ export default function PhotosPage() {
             : <p style={{ margin: 0, fontSize: '0.75rem', color: '#6d28d9', opacity: 0.65 }}>Photographiez les étiquettes des lots utilisés.</p>}
         </div>
       )}
+
+      {/* ── Rapport Positector (sablage → rugosité / repli → DFT) ── */}
+      {(opEnCours?.type === 'sablage' || opEnCours?.type === 'repli') && (
+        <div className="card" style={{ marginBottom: '0.85rem', border: '1.5px solid #0ea5e9', background: '#f0f9ff' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.55rem' }}>
+            <FileText size={15} color="#0369a1" />
+            <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#0c4a6e' }}>
+              Rapport Positector — {opEnCours.type === 'sablage' ? 'Rugosité' : 'Épaisseur DFT'}
+            </span>
+          </div>
+
+          {/* PDF(s) déjà chargé(s) */}
+          {positectorPdfs
+            .filter(p => p.kind === (opEnCours.type === 'sablage' ? 'positector_rugosite' : 'positector_dft'))
+            .map((p, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#e0f2fe', borderRadius: '0.45rem', padding: '0.4rem 0.6rem', marginBottom: '0.4rem' }}>
+                <FileText size={14} color="#0369a1" style={{ flexShrink: 0 }} />
+                <span style={{ flex: 1, fontSize: '0.78rem', color: '#0c4a6e', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  Rapport {i + 1} — {new Date(p.at).toLocaleDateString('fr-FR')}
+                </span>
+                <a href={p.url} target="_blank" rel="noopener noreferrer"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', color: '#0369a1', fontSize: '0.72rem', fontWeight: 700, textDecoration: 'none', flexShrink: 0 }}>
+                  <ExternalLink size={12} /> Ouvrir
+                </a>
+              </div>
+            ))
+          }
+
+          {pdfErreur && <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', color: '#dc2626' }}>{pdfErreur}</p>}
+
+          <button
+            onClick={() => {
+              const kind = opEnCours.type === 'sablage' ? 'positector_rugosite' : 'positector_dft'
+              setPdfKindPending(kind); setPdfErreur('')
+              setTimeout(() => pdfRef.current?.click(), 60)
+            }}
+            disabled={uploadingPdf}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: uploadingPdf ? '#94a3b8' : '#0369a1', color: '#fff', border: 'none', borderRadius: '0.45rem', padding: '0.45rem 0.8rem', fontSize: '0.8rem', fontWeight: 700, cursor: uploadingPdf ? 'not-allowed' : 'pointer' }}>
+            {uploadingPdf
+              ? <><Loader size={13} style={{ animation: 'spin 1s linear infinite' }} /> Envoi…</>
+              : <><Upload size={13} /> Joindre le PDF Positector</>
+            }
+          </button>
+
+          <p style={{ margin: '0.4rem 0 0', fontSize: '0.7rem', color: '#0369a1', opacity: 0.8 }}>
+            Format PDF uniquement · depuis tes fichiers ou l'app Positector
+          </p>
+        </div>
+      )}
+
+      {/* Input PDF caché */}
+      <input ref={pdfRef} type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={handlePdfInput} />
 
       {/* ── Statut obligatoires ── */}
       {obligos.length > 0 && (
