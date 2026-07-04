@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, AlertCircle, BookOpen, Container,
   LogOut, Layers, Users, CalendarRange, ShieldCheck,
-  MoreHorizontal, X, ClipboardList,
+  MoreHorizontal, X, ClipboardList, PauseOctagon,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import ViewSwitcher from '@/components/ViewSwitcher'
@@ -108,6 +108,7 @@ export default function GestionLayout() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
               {[
+                { icon: <PauseOctagon size={20} />,  label: 'Blocages',          path: '/direction/blocages' },
                 { icon: <Container size={20} />,     label: 'Conteneurs',        path: '/direction/conteneurs' },
                 { icon: <BookOpen size={20} />,      label: 'Journal',           path: '/direction/journal' },
                 { icon: <Layers size={20} />,        label: 'Types de chantier', path: '/direction/types-chantier' },

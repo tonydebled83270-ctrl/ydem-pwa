@@ -388,10 +388,33 @@ export interface Blocage {
   worksite_id: string
   type: BlocageType
   description: string | null
+  photo_url: string | null
   started_at: string
   resolved_at: string | null
   reported_by: string | null
   resolved_by: string | null
+  resolution_note: string | null
+  resolution_photo_url: string | null
+  created_at: string
+}
+
+export type AbsenceType = 'maladie' | 'conge' | 'formation' | 'autre'
+
+export const ABSENCE_LABELS: Record<AbsenceType, string> = {
+  maladie:   'Maladie',
+  conge:     'Congé',
+  formation: 'Formation',
+  autre:     'Autre',
+}
+
+export interface Absence {
+  id: string
+  user_id: string
+  worksite_id: string
+  date: string
+  type: AbsenceType
+  note: string | null
+  recorded_by: string | null
   created_at: string
 }
 

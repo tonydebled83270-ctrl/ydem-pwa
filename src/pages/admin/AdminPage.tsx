@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { User, Role } from '@/types'
 import {
-  Loader, Eye, EyeOff, KeyRound, CheckCircle, Archive,
+  Loader, KeyRound, CheckCircle, Archive,
   RotateCcw, UserCog, X, Shield,
 } from 'lucide-react'
 
@@ -31,7 +31,6 @@ function UserCard({ u, onRefresh, showFlash }: {
   onRefresh: () => void
   showFlash: (msg: string) => void
 }) {
-  const [showPin,    setShowPin]    = useState(false)
   const [editPin,    setEditPin]    = useState(false)
   const [newPin,     setNewPin]     = useState('')
   const [editRole,   setEditRole]   = useState(false)
@@ -130,15 +129,9 @@ function UserCard({ u, onRefresh, showFlash }: {
             <Shield size={14} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-texte-doux)', flex: 1 }}>PIN chef</span>
             {u.pin ? (
-              <>
-                <span style={{ fontFamily: 'monospace', fontSize: '1rem', fontWeight: 700, letterSpacing: '0.15em', color: 'var(--color-texte)' }}>
-                  {showPin ? u.pin : '••••'}
-                </span>
-                <button onClick={() => setShowPin(v => !v)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', lineHeight: 0 }}>
-                  {showPin ? <EyeOff size={15} color="var(--color-texte-doux)" /> : <Eye size={15} color="var(--color-texte-doux)" />}
-                </button>
-              </>
+              <span style={{ fontFamily: 'monospace', fontSize: '1rem', fontWeight: 700, letterSpacing: '0.15em', color: 'var(--color-texte-doux)' }}>
+                ••••
+              </span>
             ) : (
               <span style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 600 }}>Non défini</span>
             )}

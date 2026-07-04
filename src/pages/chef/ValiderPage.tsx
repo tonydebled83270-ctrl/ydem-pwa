@@ -4,7 +4,7 @@ import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { PHOTOS_OBLIGATOIRES, opLabel, type OperationType } from '@/types'
-import { CheckSquare, AlertTriangle, CheckCircle, Loader, Plus, X, FileText } from 'lucide-react'
+import { CheckSquare, AlertTriangle, CheckCircle, Loader, Plus, X, FileText, Thermometer, Wind, Droplets } from 'lucide-react'
 import ChecklistFinWidget from '@/components/ChecklistFinWidget'
 import PhotosSection from '@/components/PhotosSection'
 import PinModal from '@/components/PinModal'
@@ -20,7 +20,7 @@ const SEV_STYLE: Record<Severite, { bg: string; color: string; border: string }>
 export default function ValiderPage() {
   const navigate = useNavigate()
   const { worksite, operations, loading, refresh } = useWorksite()
-  const { user } = useAuth()
+  const { user, verifyPin } = useAuth()
 
   const [checklistOk, setChecklistOk] = useState(false)
   const [photosOk,    setPhotosOk]    = useState(false)
@@ -32,6 +32,13 @@ export default function ValiderPage() {
   const [pinClotureErr,  setPinClotureErr]  = useState<string | null>(null)
   const [clotureLoading, setClotureLoading] = useState(false)
   const [clotureDone,    setClotureDone]    = useState(false)
+
+  /* Conditions météo (sablage / peinture) */
+  const [showConditions,  setShowConditions]  = useState(false)
+  const [condTempAir,     setCondTempAir]     = useState('')
+  const [condTempSupport, setCondTempSupport] = useState('')
+  const [condHR,          setCondHR]          = useState('')
+  const [condSaving,      setCondSaving]      = useState(false)
 
   /* Formulaire réserve */
   const [showReserve,   setShowReserve]   = useState(false)
@@ -51,11 +58,64 @@ export default function ValiderPage() {
 
   const peutValider = checklistOk && photosOk
 
+  /* Opérations qui exigent la saisie des conditions météo */
+  const necessiteConditions = opEnCours?.type === 'sablage' || opEnCours?.type === 'peinture'
+
+  /* Calcul point de rosée (Magnus) */
+  function dewPoint(t: number, hr: number): number {
+    const a = 17.625, b = 243.04
+    const alpha = Math.log(hr / 100) + (a * t) / (b + t)
+    return Math.round(10 * (b * alpha) / (a - alpha)) / 10
+  }
+
+  const condTempN    = parseFloat(condTempAir)
+  const condSupportN = parseFloat(condTempSupport)
+  const condHRN      = parseFloat(condHR)
+  const condDewPt    = !isNaN(condTempN) && !isNaN(condHRN) ? dewPoint(condTempN, condHRN) : null
+
+  const condAlertes: string[] = []
+  if (condDewPt !== null && !isNaN(condSupportN) && condSupportN <= condDewPt + 3) {
+    condAlertes.push(`Risque condensation : temp. support (${condSupportN}°C) ≤ point de rosée + 3°C (${condDewPt + 3}°C). Vérifier avant d'appliquer.`)
+  }
+  if (!isNaN(condHRN) && condHRN > 85) {
+    condAlertes.push(`Humidité élevée (${condHRN}%). Risque d'application défectueuse.`)
+  }
+
+  const condValide = !isNaN(condTempN) && !isNaN(condSupportN) && !isNaN(condHRN)
+
+  /* Ouvre conditions d'abord si nécessaire, sinon PIN directement */
+  function ouvrirValidation() {
+    if (!peutValider) return
+    setPinErreur(null)
+    if (necessiteConditions) {
+      setShowConditions(true)
+    } else {
+      setShowPin(true)
+    }
+  }
+
+  /* Enregistre les conditions puis ouvre le PIN */
+  async function confirmerConditions() {
+    if (!opEnCours || !user || !condValide) return
+    setCondSaving(true)
+    const now = new Date().toISOString()
+    const rows = [
+      { operation_id: opEnCours.id, kind: 'temp_air',     value: condTempN,    unit: '°C',  at: now, by: user.id },
+      { operation_id: opEnCours.id, kind: 'temp_support', value: condSupportN, unit: '°C',  at: now, by: user.id },
+      { operation_id: opEnCours.id, kind: 'HR',           value: condHRN,      unit: '%',   at: now, by: user.id },
+      ...(condDewPt !== null ? [{ operation_id: opEnCours.id, kind: 'point_rosee', value: condDewPt, unit: '°C', at: now, by: user.id }] : []),
+    ]
+    await supabase.from('measurements').insert(rows)
+    setCondSaving(false)
+    setShowConditions(false)
+    setShowPin(true)
+  }
+
   async function confirmerValidation(pin: string) {
     if (!opEnCours || !user) return
     setPinLoading(true); setPinErreur(null)
 
-    if (pin !== user.pin) {
+    if (!(await verifyPin(pin))) {
       setPinErreur('PIN incorrect. Réessaie.')
       setPinLoading(false); return
     }
@@ -91,7 +151,7 @@ export default function ValiderPage() {
   async function cloturerChantier(pin: string) {
     if (!worksite || !user) return
     setClotureLoading(true); setPinClotureErr(null)
-    if (pin !== user.pin) {
+    if (!(await verifyPin(pin))) {
       setPinClotureErr('PIN incorrect.')
       setClotureLoading(false); return
     }
@@ -369,11 +429,95 @@ export default function ValiderPage() {
       <button
         className="btn btn-lg btn-full"
         style={{ background: peutValider ? 'var(--color-ydem)' : '#9ca3af', color: '#fff', cursor: peutValider ? 'pointer' : 'not-allowed' }}
-        onClick={() => { if (peutValider) { setPinErreur(null); setShowPin(true) } }}
+        onClick={ouvrirValidation}
       >
         <CheckSquare size={20} />
         Valider — {opLabel(opEnCours)}
       </button>
+
+      {/* Modal conditions météo */}
+      {showConditions && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          onClick={e => { if (e.target === e.currentTarget) setShowConditions(false) }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '480px', borderRadius: '1rem 1rem 0 0', padding: '1.25rem 1.25rem 2rem' }}>
+            {/* En-tête */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Wind size={18} color="var(--color-ydem)" />
+                <span style={{ fontWeight: 700, fontSize: '1rem' }}>Conditions météo</span>
+              </div>
+              <button onClick={() => setShowConditions(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', lineHeight: 0 }}>
+                <X size={20} color="var(--color-texte-doux)" />
+              </button>
+            </div>
+
+            <p style={{ margin: '0 0 1rem', fontSize: '0.82rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
+              Renseigne les conditions au moment de la validation. Les valeurs sont enregistrées dans le rapport.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {/* Temp air */}
+              <div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                  <Thermometer size={14} color="var(--color-texte-doux)" /> Température de l'air (°C)
+                </label>
+                <input type="number" step="0.5" value={condTempAir} onChange={e => setCondTempAir(e.target.value)}
+                  placeholder="ex : 18"
+                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.65rem 0.75rem', borderRadius: '0.5rem', border: '1.5px solid var(--color-bordure)', fontSize: '1rem', fontFamily: 'inherit' }} />
+              </div>
+
+              {/* Temp support */}
+              <div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                  <Thermometer size={14} color="#f59e0b" /> Température du support (°C)
+                </label>
+                <input type="number" step="0.5" value={condTempSupport} onChange={e => setCondTempSupport(e.target.value)}
+                  placeholder="ex : 22"
+                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.65rem 0.75rem', borderRadius: '0.5rem', border: '1.5px solid var(--color-bordure)', fontSize: '1rem', fontFamily: 'inherit' }} />
+              </div>
+
+              {/* Humidité */}
+              <div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                  <Droplets size={14} color="#3b82f6" /> Humidité relative (%)
+                </label>
+                <input type="number" min="0" max="100" step="1" value={condHR} onChange={e => setCondHR(e.target.value)}
+                  placeholder="ex : 65"
+                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.65rem 0.75rem', borderRadius: '0.5rem', border: '1.5px solid var(--color-bordure)', fontSize: '1rem', fontFamily: 'inherit' }} />
+              </div>
+
+              {/* Point de rosée calculé */}
+              {condDewPt !== null && (
+                <div style={{ background: '#f8fafc', border: '1px solid var(--color-bordure)', borderRadius: '0.5rem', padding: '0.6rem 0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>Point de rosée calculé</span>
+                  <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-texte)', fontFamily: 'monospace' }}>{condDewPt}°C</span>
+                </div>
+              )}
+
+              {/* Alertes */}
+              {condAlertes.length > 0 && (
+                <div style={{ background: '#fff7ed', border: '1.5px solid #fb923c', borderRadius: '0.6rem', padding: '0.65rem 0.85rem' }}>
+                  {condAlertes.map((a, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem', fontSize: '0.8rem', color: '#92400e', ...(i > 0 ? { marginTop: '0.35rem' } : {}) }}>
+                      <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                      <span>{a}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Bouton continuer */}
+              <button onClick={confirmerConditions} disabled={!condValide || condSaving}
+                style={{ background: condValide ? 'var(--color-ydem)' : '#9ca3af', color: '#fff', border: 'none', borderRadius: '0.65rem', padding: '0.85rem', fontSize: '0.95rem', fontWeight: 700, cursor: condValide ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}>
+                {condSaving
+                  ? <><Loader size={17} style={{ animation: 'spin 1s linear infinite' }} /> Enregistrement…</>
+                  : <><CheckSquare size={17} /> Continuer → PIN</>
+                }
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showPin && (
         <PinModal

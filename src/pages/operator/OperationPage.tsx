@@ -239,7 +239,7 @@ export default function OperationPage() {
   const actionNow: ActionNow = (() => {
     if (!opEnCours) return null
     if (!entry?.clock_in)
-      return { niveau: 'action', titre: 'Tu n'es pas encore pointé', detail: 'Demande au chef de te pointer sur sa tablette.' }
+      return { niveau: 'action', titre: "Tu n'es pas encore pointé", detail: 'Demande au chef de te pointer sur sa tablette.' }
     if (nbPhotosMq > 0)
       return { niveau: 'action', titre: `${nbPhotosMq} photo${nbPhotosMq > 1 ? 's' : ''} obligatoire${nbPhotosMq > 1 ? 's' : ''} à prendre`, detail: 'Le chef ne pourra pas valider l\'opération sans elles.', btn: 'Prendre →', dest: '/operateur/photos' }
     if (checklistFaite === false)

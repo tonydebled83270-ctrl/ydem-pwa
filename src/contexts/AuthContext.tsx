@@ -10,6 +10,7 @@ interface AuthContextValue {
   profileError: boolean
   signIn: (email: string, password: string) => Promise<string | null>
   signOut: () => Promise<void>
+  verifyPin: (pin: string) => Promise<boolean>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -23,9 +24,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function loadProfile(session: Session | null) {
     if (!session) { setUser(null); return }
 
+    // PIN exclu volontairement : la vérification se fait côté serveur via verifyPin()
     const { data, error } = await supabase
       .from('users')
-      .select('*')
+      .select('id, email, name, initials, role, agence_id, archived, ghost_worker, is_demo, current_worksite_id')
       .eq('email', session.user.email)
       .single()
 
@@ -71,8 +73,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null)
   }
 
+  // Vérification PIN côté serveur — le PIN ne transite jamais dans le navigateur
+  async function verifyPin(pin: string): Promise<boolean> {
+    if (!user) return false
+    const { data, error } = await supabase.rpc('verify_pin', { p_user_id: user.id, p_pin: pin })
+    if (error) return false
+    return data === true
+  }
+
   return (
-    <AuthContext.Provider value={{ session, user, loading, profileError, signIn, signOut }}>
+    <AuthContext.Provider value={{ session, user, loading, profileError, signIn, signOut, verifyPin }}>
       {children}
     </AuthContext.Provider>
   )

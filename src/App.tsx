@@ -39,6 +39,7 @@ import ChecklistsPage from '@/pages/direction/ChecklistsPage'
 import WorksiteTypesPage from '@/pages/direction/WorksiteTypesPage'
 import GestionEquipePage from '@/pages/direction/EquipePage'
 import RecapHebdoPage    from '@/pages/direction/RecapHebdoPage'
+import BlocagesPage      from '@/pages/direction/BlocagesPage'
 import AdminPage         from '@/pages/admin/AdminPage'
 
 /* Redirige vers les bonnes routes selon le rôle */
@@ -165,6 +166,7 @@ function AppRoutes() {
         <Route path="conteneurs"      element={<ConteneursPage />} />
         <Route path="conteneur/:id"   element={<ConteneurDetailPage />} />
         <Route path="reserves"        element={<ReservesPage />} />
+        <Route path="blocages"        element={<BlocagesPage />} />
         <Route path="journal"         element={<JournalPage />} />
         <Route path="checklists"      element={<ChecklistsPage />} />
         <Route path="types-chantier"  element={<WorksiteTypesPage />} />

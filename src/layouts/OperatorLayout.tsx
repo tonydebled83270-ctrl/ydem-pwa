@@ -4,7 +4,7 @@ import { Wrench, Camera, AlertTriangle, LogOut, ChevronsUpDown, MapPin, Check, B
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import type { Worksite } from '@/types'
-import BlocageModal from '@/components/BlocageModal'
+import UrgenceModal from '@/components/UrgenceModal'
 import ViewSwitcher from '@/components/ViewSwitcher'
 import OfflineBanner from '@/components/OfflineBanner'
 import DemoBanner from '@/components/DemoBanner'
@@ -188,7 +188,7 @@ export default function OperatorLayout() {
         </NavLink>
       </nav>
 
-      {showBlocage && <BlocageModal onClose={() => setShowBlocage(false)} />}
+      {showBlocage && <UrgenceModal onClose={() => setShowBlocage(false)} />}
     </div>
   )
 }

@@ -12,7 +12,7 @@ function initiales(name: string): string {
   return name.trim().split(/\s+/).map(w => w[0]?.toUpperCase() ?? '').join('').slice(0, 2)
 }
 
-type Tab = 'actifs' | 'archives' | 'demo' | 'agences'
+type Tab = 'actifs' | 'chefs' | 'archives' | 'demo' | 'agences'
 
 /* ── Composant principal ──────────────────────────────────────── */
 
@@ -36,7 +36,7 @@ export default function EquipePage() {
   async function load() {
     setLoading(true)
     const [{ data: u }, { data: w }, { data: ag }] = await Promise.all([
-      supabase.from('users').select('*').in('role', ['operator']).order('name'),
+      supabase.from('users').select('*').in('role', ['operator', 'chef', 'admin']).order('name'),
       supabase.from('worksites').select('id,name,status').neq('status', 'termine').order('name'),
       supabase.from('agences').select('*').order('name'),
     ])
@@ -105,11 +105,13 @@ export default function EquipePage() {
 
   /* ── Filtres ── */
 
-  const actifs   = users.filter(u => !u.archived && !u.is_demo)
-  const archives = users.filter(u =>  u.archived && !u.is_demo)
-  const demo     = users.filter(u => u.is_demo)
+  const operateurs = users.filter(u => u.role === 'operator' && !u.archived && !u.is_demo)
+  const chefs      = users.filter(u => (u.role === 'chef' || u.role === 'admin') && !u.archived && !u.is_demo)
+  const actifs     = [...operateurs]
+  const archives   = users.filter(u => u.archived && !u.is_demo)
+  const demo       = users.filter(u => u.is_demo)
 
-  const listeAffichee = tab === 'actifs' ? actifs : tab === 'archives' ? archives : demo
+  const listeAffichee = tab === 'actifs' ? actifs : tab === 'chefs' ? chefs : tab === 'archives' ? archives : demo
 
   /* ── Rendu ── */
 
@@ -136,14 +138,15 @@ export default function EquipePage() {
       <div style={{ background: '#f8fafc', border: '1px solid var(--color-bordure)', borderRadius: '0.65rem', padding: '0.6rem 0.9rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
         <Building2 size={14} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
         <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-texte-doux)' }}>
-          Cette page gère les <strong>opérateurs</strong>. Les chefs d'équipe et admins sont dans <strong>Plus → Administration</strong>.
+          Vue d'ensemble de l'équipe. Les chefs sont dans l'onglet <strong>Chefs</strong>. La gestion des comptes et des PIN se fait dans <strong>Plus → Administration</strong>.
         </p>
       </div>
 
       {/* Onglets */}
       <div style={{ display: 'flex', gap: '0.35rem', marginBottom: '1rem' }}>
         {([
-          { id: 'actifs',   label: `Actifs (${actifs.length})` },
+          { id: 'actifs',   label: `Opérateurs (${operateurs.length})` },
+          { id: 'chefs',    label: `Chefs (${chefs.length})` },
           { id: 'archives', label: `Archivés (${archives.length})` },
           { id: 'agences',  label: `Agences (${agences.length})` },
           { id: 'demo',     label: `Démo (${demo.filter(u => !u.archived).length})` },
@@ -194,7 +197,8 @@ export default function EquipePage() {
           <UserIcon size={32} style={{ margin: '0 auto 0.6rem', display: 'block', opacity: 0.25 }} />
           <p style={{ margin: 0, fontSize: '0.88rem' }}>
             {tab === 'actifs'   ? 'Aucun ouvrier actif. Crée-en un ci-dessus.'
-             : tab === 'archives' ? 'Aucun ouvrier archivé.'
+             : tab === 'chefs'   ? 'Aucun chef actif. Les chefs sont créés dans Administration.'
+             : tab === 'archives' ? 'Aucun membre archivé.'
              : 'Tous les comptes démo sont archivés.'}
           </p>
         </div>

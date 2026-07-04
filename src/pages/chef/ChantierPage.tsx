@@ -49,7 +49,7 @@ interface DayStats {
 export default function ChefChantierPage() {
   const navigate = useNavigate()
   const { worksite, operations, loading, error, refresh } = useWorksite()
-  const { user } = useAuth()
+  const { user, verifyPin } = useAuth()
 
   const hourNow = new Date().getHours()
   const [guideOpen, setGuideOpen] = useState(hourNow < 10)
@@ -224,7 +224,7 @@ export default function ChefChantierPage() {
   async function confirmerAction(pin: string) {
     if (!opCible || !user) return
     setPinLoading(true); setPinErreur(null)
-    if (pin !== user.pin) { setPinErreur('PIN incorrect. Réessaie.'); setPinLoading(false); return }
+    if (!(await verifyPin(pin))) { setPinErreur('PIN incorrect. Réessaie.'); setPinLoading(false); return }
 
     if (action === 'demarrer') {
       const { error: err } = await supabase.from('operations')

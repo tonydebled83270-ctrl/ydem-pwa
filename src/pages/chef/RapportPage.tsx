@@ -79,8 +79,14 @@ function computeHours(entries: any[]): number {
 /* ── buildContent (avancement / fin) ───────────────────────── */
 
 async function buildContent(worksite: any, operations: Operation[]) {
-  const { data: allEntries } = await supabase.from('timeentries').select('*').eq('worksite_id', worksite.id)
-  const { data: photos }     = await supabase.from('photos').select('id,operation_id,type,url,taken_at').eq('worksite_id', worksite.id).order('taken_at')
+  const opIds = operations.map(o => o.id)
+  const [{ data: allEntries }, { data: photos }, { data: measurements }] = await Promise.all([
+    supabase.from('timeentries').select('*').eq('worksite_id', worksite.id),
+    supabase.from('photos').select('id,operation_id,type,url,taken_at').eq('worksite_id', worksite.id).order('taken_at'),
+    opIds.length > 0
+      ? supabase.from('measurements').select('operation_id,kind,value,unit,at').in('operation_id', opIds).order('at')
+      : Promise.resolve({ data: [] }),
+  ])
 
   /* Calcul des dates estimées pour les opérations restantes */
   let cursor = toWorkingDay(new Date())
@@ -105,13 +111,17 @@ async function buildContent(worksite: any, operations: Operation[]) {
     const plannedH  = op.planned_hours ?? null
     const plannedD  = op.planned_days  ?? null
     const pctTemps  = plannedH && plannedH > 0 ? Math.min(Math.round((actualH / plannedH) * 100), 999) : null
-    const opPhotos  = (photos ?? []).filter((p: any) => p.operation_id === op.id).slice(0, 3).map((p: any) => ({ url: p.url, type: p.type }))
-    const est       = estimatedDates[op.id]
+    const opPhotos   = (photos ?? []).filter((p: any) => p.operation_id === op.id).slice(0, 3).map((p: any) => ({ url: p.url, type: p.type }))
+    const opMesures  = (measurements ?? []).filter((m: any) => m.operation_id === op.id)
+    const conditions = opMesures.length > 0
+      ? Object.fromEntries(opMesures.map((m: any) => [m.kind, { value: m.value, unit: m.unit, at: m.at }]))
+      : null
+    const est        = estimatedDates[op.id]
     return {
       type: op.type, label: opLabel(op), status: op.status,
       planned_h: plannedH, planned_d: plannedD,
       initial_h: op.initial_planned_hours ?? null, initial_d: op.initial_planned_days ?? null,
-      actual_h: actualH, pct_temps: pctTemps, photos: opPhotos,
+      actual_h: actualH, pct_temps: pctTemps, photos: opPhotos, conditions,
       started_at:      (op as any).started_at   ?? null,
       validated_at:    (op as any).validated_at  ?? null,
       estimated_start: est?.start ?? null,
@@ -533,6 +543,16 @@ async function exportSuiviPDF(content: any, editState?: SuiviEditState) {
       }).join('')
     const opComment = editState?.opComments[op.type] ?? ''
 
+    const condLabels: Record<string, string> = { temp_air: 'Temp. air', temp_support: 'Temp. support', HR: 'Humidité', point_rosee: 'Point de rosée' }
+    const condBlock = op.conditions && (op.type === 'sablage' || op.type === 'peinture')
+      ? `<div style="margin-top:6pt;padding:5pt 8pt;background:#f0f9ff;border-left:2pt solid #38bdf8;font-size:7.5pt;color:#0369a1;display:flex;flex-wrap:wrap;gap:4pt 12pt">
+          <span style="font-weight:700;width:100%">Conditions météo à la validation :</span>
+          ${Object.entries(op.conditions as Record<string, any>).map(([k, v]) =>
+            `<span>${condLabels[k] ?? k} : <strong>${v.value} ${v.unit}</strong></span>`
+          ).join('')}
+        </div>`
+      : ''
+
     return `<div style="margin-bottom:13pt;page-break-inside:avoid;border-left:2pt solid ${accentColor};padding-left:10pt">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4pt">
         <div style="display:flex;align-items:center;gap:8pt">
@@ -550,6 +570,7 @@ async function exportSuiviPDF(content: any, editState?: SuiviEditState) {
         ? `<div class="photo-grid">${thumbs}</div>`
         : `<div style="font-size:7.5pt;color:#94a3b8;font-style:italic;margin-top:3pt">Aucune photo enregistrée pour cette étape.</div>`
       }
+      ${condBlock}
       ${opComment ? `<div style="margin-top:8pt;padding:7pt 10pt;background:#f8fafc;border-left:2pt solid #94a3b8;font-size:8.5pt;color:#1e293b;line-height:1.6">${opComment.replace(/\n/g, '<br>')}</div>` : ''}
       <div style="border-bottom:.5pt solid #f1f5f9;margin-top:11pt"></div>
     </div>`
@@ -1782,6 +1803,7 @@ function ReportDetail({ report, user, onBack, onLocked }: {
   report: ReportRecord; user: ReturnType<typeof useAuth>['user']
   onBack: () => void; onLocked: (r: ReportRecord) => void
 }) {
+  const { verifyPin } = useAuth()
   const [showPin,    setShowPin]    = useState(false)
   const [pinErreur, setPinErreur]  = useState<string | null>(null)
   const [pinLoading, setPinLoading] = useState(false)
@@ -1798,7 +1820,7 @@ function ReportDetail({ report, user, onBack, onLocked }: {
   async function valider(pin: string) {
     if (!user) return
     setPinLoading(true); setPinErreur(null)
-    if (pin !== user.pin) { setPinErreur('PIN incorrect.'); setPinLoading(false); return }
+    if (!(await verifyPin(pin))) { setPinErreur('PIN incorrect.'); setPinLoading(false); return }
     const now = new Date().toISOString()
     const { error } = await supabase.from('reports').update({ locked: true, validated_by: user.id, validated_at: now }).eq('id', report.id)
     if (error) { setPinErreur('Erreur lors de la validation.'); setPinLoading(false); return }

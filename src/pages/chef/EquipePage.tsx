@@ -2,12 +2,13 @@ import { useState, useEffect, useCallback } from 'react'
 import { useWorksite } from '@/hooks/useWorksite'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
-import { OPERATION_LABELS, type OperationType, type Operation } from '@/types'
-import type { User, TimeEntry, Worksite } from '@/types'
+import { OPERATION_LABELS, type OperationType, type Operation, ABSENCE_LABELS } from '@/types'
+import type { User, TimeEntry, Worksite, Absence } from '@/types'
 import {
   LogIn, LogOut as LogOutIcon, Plus, CheckCircle, Loader, Edit2, AlertCircle,
   ChevronLeft, ChevronRight, BarChart2, CalendarDays, Calendar,
   MapPin, ChevronsUpDown, Check, AlertTriangle as AlertIcon, ClipboardList, Users,
+  UserX, PlusCircle,
 } from 'lucide-react'
 import ChecklistDebutModal from '@/components/ChecklistDebutModal'
 
@@ -185,10 +186,7 @@ function AffecterModal({ op, worksites, activeOps, onSave, onCancel, saving }: {
                 }}
               >
                 <div style={{ flexShrink: 0, width: '1.4rem', display: 'flex', justifyContent: 'center' }}>
-                  {isActive
-                    ? <Check size={18} color="var(--color-ydem)" />
-                    : <MapPin size={16} color="var(--color-texte-doux)" />
-                  }
+                  {isActive ? <Check size={18} color="var(--color-ydem)" /> : <MapPin size={16} color="var(--color-texte-doux)" />}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -226,6 +224,75 @@ function AffecterModal({ op, worksites, activeOps, onSave, onCancel, saving }: {
           </button>
           <button className="btn btn-primary btn-lg" style={{ flex: 2 }} onClick={() => selected && onSave(selected)} disabled={!canSave || saving}>
             {saving ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> : 'Affecter'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ─── Modale absence ───────────────────────────────────────── */
+
+const ABSENCE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'maladie',   label: 'Maladie' },
+  { value: 'conge',     label: 'Congé' },
+  { value: 'formation', label: 'Formation' },
+  { value: 'autre',     label: 'Autre' },
+]
+
+function AbsenceModal({ op, onSave, onCancel, saving }: {
+  op: User
+  onSave: (type: string, note: string) => void
+  onCancel: () => void
+  saving: boolean
+}) {
+  const [type, setType] = useState('maladie')
+  const [note, setNote] = useState('')
+
+  const inp: React.CSSProperties = {
+    width: '100%', padding: '0.65rem 0.75rem', fontSize: '1rem',
+    border: '1.5px solid var(--color-bordure)', borderRadius: '0.5rem',
+    background: 'var(--color-fond)', color: 'var(--color-texte)', outline: 'none', boxSizing: 'border-box',
+  }
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'flex-end' }}>
+      <div style={{ background: 'var(--color-surface)', width: '100%', borderRadius: '1.25rem 1.25rem 0 0', padding: '1.75rem 1.5rem 2.5rem', maxHeight: '80vh', overflowY: 'auto' }}>
+        <p style={{ margin: '0 0 0.1rem', fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          Enregistrer une absence
+        </p>
+        <h2 style={{ margin: '0 0 1.25rem', fontSize: '1.2rem', fontWeight: 700 }}>{op.name}</h2>
+
+        <p style={{ margin: '0 0 0.5rem', fontSize: '0.82rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>TYPE D'ABSENCE</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1.25rem' }}>
+          {ABSENCE_OPTIONS.map(o => (
+            <button key={o.value} onClick={() => setType(o.value)}
+              style={{
+                padding: '0.8rem 0.75rem', borderRadius: '0.65rem', border: '2px solid',
+                borderColor: type === o.value ? 'var(--color-ydem)' : 'var(--color-bordure)',
+                background:  type === o.value ? 'var(--color-ydem-light)' : 'var(--color-fond)',
+                color:       type === o.value ? 'var(--color-ydem-dark)' : 'var(--color-texte)',
+                fontWeight: type === o.value ? 700 : 500, fontSize: '0.9rem', cursor: 'pointer',
+              }}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginBottom: '1.5rem' }}>
+          <p style={{ margin: '0 0 0.3rem', fontSize: '0.8rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>NOTE (optionnel)</p>
+          <input type="text" value={note} onChange={e => setNote(e.target.value)}
+            placeholder="Ex : arrêt médical jusqu'au 15/07" style={inp} />
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <button className="btn btn-secondary btn-lg" style={{ flex: 1 }} onClick={onCancel} disabled={saving}>Annuler</button>
+          <button
+            onClick={() => onSave(type, note)} disabled={saving}
+            style={{ flex: 2, padding: '0.85rem', borderRadius: '0.65rem', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
+            {saving
+              ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+              : <><UserX size={16} /> Confirmer l'absence</>}
           </button>
         </div>
       </div>
@@ -312,9 +379,7 @@ function RecapSection({ worksiteId, operations }: { worksiteId: string; operatio
 
           return (
             <div key={i} className="card" style={{ padding: '0.9rem 1rem' }}>
-              {/* Ligne principale */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: l.planned ? '0.55rem' : 0 }}>
-                {/* Voyant */}
                 {v && (
                   <div style={{ width: '2.8rem', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: v.bg, border: `1.5px solid ${v.border}`, borderRadius: '0.4rem', padding: '0.2rem 0.3rem' }}>
                     <span style={{ fontSize: '0.65rem', fontWeight: 800, color: v.color, whiteSpace: 'nowrap' }}>{v.label}</span>
@@ -340,15 +405,11 @@ function RecapSection({ worksiteId, operations }: { worksiteId: string; operatio
                 </div>
               </div>
 
-              {/* Barre de progression */}
               {l.planned && l.planned > 0 && (
                 <div style={{ height: '5px', borderRadius: '999px', background: 'var(--color-fond)', overflow: 'hidden' }}>
                   <div style={{
-                    height: '100%',
-                    width: `${Math.min(pct * 100, 100)}%`,
-                    borderRadius: '999px',
-                    background: v ? v.border : 'var(--color-ydem)',
-                    transition: 'width 0.4s ease',
+                    height: '100%', width: `${Math.min(pct * 100, 100)}%`, borderRadius: '999px',
+                    background: v ? v.border : 'var(--color-ydem)', transition: 'width 0.4s ease',
                   }} />
                 </div>
               )}
@@ -373,11 +434,8 @@ function RecapSection({ worksiteId, operations }: { worksiteId: string; operatio
           {plannedGeneral > 0 && (
             <div style={{ marginTop: '0.65rem', height: '6px', borderRadius: '999px', background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
               <div style={{
-                height: '100%',
-                width: `${Math.min((totalGeneral / plannedGeneral) * 100, 100)}%`,
-                borderRadius: '999px',
-                background: 'var(--color-ydem-dark)',
-                transition: 'width 0.4s ease',
+                height: '100%', width: `${Math.min((totalGeneral / plannedGeneral) * 100, 100)}%`,
+                borderRadius: '999px', background: 'var(--color-ydem-dark)', transition: 'width 0.4s ease',
               }} />
             </div>
           )}
@@ -434,7 +492,6 @@ function LigneHoraire({ e, operateurs }: { e: TimeEntry; operateurs: User[] }) {
         {e.source === 'manuelle' && !e.corrected_at && <span style={{ fontSize: '0.6rem', color: 'var(--color-alerte-orange)', fontWeight: 700 }}>MAN</span>}
         {e.validated_at && <CheckCircle size={13} color="#16a34a" />}
       </div>
-      {/* Détail traçabilité */}
       {(e.corrected_at || e.source === 'manuelle') && (
         <div style={{ padding: '0.25rem 0.65rem 0.4rem', borderTop: '1px solid rgba(0,0,0,0.05)', background: e.corrected_at ? '#faf5ff' : '#fff7ed' }}>
           <p style={{ margin: 0, fontSize: '0.7rem', color: e.corrected_at ? '#6b21a8' : '#c2410c', fontWeight: 600 }}>
@@ -480,7 +537,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
 
   const totalMois = entries.reduce((s, e) => s + (calcHeures(e) ?? 0), 0)
 
-  /* Vue par jour */
   const parDate = new Map<string, TimeEntry[]>()
   for (const e of entries) {
     const liste = parDate.get(e.date) ?? []
@@ -489,7 +545,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
   }
   const dates = [...parDate.keys()].sort()
 
-  /* Vue par personne */
   const parUser = new Map<string, TimeEntry[]>()
   for (const e of entries) {
     const liste = parUser.get(e.user_id) ?? []
@@ -503,7 +558,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
 
   return (
     <div>
-      {/* Sélecteur de mois : plus ancien à gauche, plus récent à droite */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
         {([-1, 0] as const).map(offset => {
           const { label: lbl } = moisBornes(offset)
@@ -525,7 +579,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
         })}
       </div>
 
-      {/* Basculeur Par jour / Par personne */}
       <div style={{ display: 'flex', background: 'var(--color-fond)', borderRadius: '0.55rem', padding: '0.2rem', marginBottom: '1rem', gap: '0.2rem' }}>
         {([
           { id: 'jour',     label: 'Par jour' },
@@ -557,7 +610,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
         </div>
 
       ) : vue === 'jour' ? (
-        /* ── Vue par jour ── */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1rem' }}>
           {dates.map(date => {
             const lignes    = parDate.get(date)!
@@ -598,16 +650,15 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
         </div>
 
       ) : (
-        /* ── Vue par personne — accordéon ── */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1rem' }}>
           {usersActifs.map(op => {
-            const lignes     = parUser.get(op.id) ?? []
-            const totalOp    = lignes.reduce((s, e) => s + (calcHeures(e) ?? 0), 0)
-            const ouvert     = ouvertId === op.id
-            const nbJours    = lignes.length
+            const lignes  = parUser.get(op.id) ?? []
+            const totalOp = lignes.reduce((s, e) => s + (calcHeures(e) ?? 0), 0)
+            const ouvert  = ouvertId === op.id
+            // count unique dates (multi-segment = multiple entries per day)
+            const nbJours = new Set(lignes.map(e => e.date)).size
             return (
               <div key={op.id} className="card" style={{ padding: 0, overflow: 'hidden' }}>
-                {/* En-tête cliquable */}
                 <button
                   onClick={() => setOuvertId(ouvert ? null : op.id)}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', width: '100%', padding: '0.9rem 1rem', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}
@@ -628,7 +679,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
                   <ChevronRight size={18} color="var(--color-texte-doux)" style={{ flexShrink: 0, transform: ouvert ? 'rotate(90deg)' : 'none', transition: 'transform 0.2s' }} />
                 </button>
 
-                {/* Détail des jours — visible si ouvert */}
                 {ouvert && (
                   <div style={{ borderTop: '1px solid var(--color-bordure)', padding: '0.65rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                     {lignes.map(e => <LigneHoraire key={e.id} e={e} operateurs={operateurs} />)}
@@ -645,7 +695,6 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
         </div>
       )}
 
-      {/* Total du mois */}
       {entries.length > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', background: 'var(--color-ydem-light)', borderRadius: '0.75rem', border: '1.5px solid var(--color-ydem)' }}>
           <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-ydem-dark)', textTransform: 'capitalize' }}>
@@ -676,34 +725,45 @@ export default function EquipePage() {
   const [onglet,        setOnglet]        = useState<'feuille' | 'mois' | 'recap'>('feuille')
   const [operateurs,    setOperateurs]    = useState<User[]>([])
   const [entries,       setEntries]       = useState<TimeEntry[]>([])
+  const [absences,      setAbsences]      = useState<Absence[]>([])
   const [initLoad,      setInitLoad]      = useState(true)
   const [erreur,        setErreur]        = useState('')
-  const [feuilleOk,    setFeuilleOk]     = useState(false)
+  const [feuilleOk,     setFeuilleOk]     = useState(false)
   const [modal,         setModal]         = useState<Modal | null>(null)
   const [modalSaving,   setModalSaving]   = useState(false)
   const [allWorksites,  setAllWorksites]  = useState<Worksite[]>([])
   const [activeOps,     setActiveOps]     = useState<ActiveOp[]>([])
-  const [affectModal,     setAffectModal]     = useState<{ op: User } | null>(null)
-  const [affectSaving,    setAffectSaving]    = useState(false)
-  const [checklistFaite,  setChecklistFaite]  = useState<boolean | null>(null)
-  const [showChecklist,   setShowChecklist]   = useState(false)
+  const [affectModal,      setAffectModal]      = useState<{ op: User } | null>(null)
+  const [affectSaving,     setAffectSaving]     = useState(false)
+  const [absenceModal,     setAbsenceModal]     = useState<{ op: User } | null>(null)
+  const [absenceSaving,    setAbsenceSaving]    = useState(false)
+  const [checklistFaite,   setChecklistFaite]   = useState<boolean | null>(null)
+  const [showChecklist,    setShowChecklist]    = useState(false)
 
-  const [departOpId,   setDepartOpId]   = useState<string | null>(null)
-  const [departOut,    setDepartOut]    = useState('')
-  const [departPause,  setDepartPause]  = useState('0')
-  const [departSaving, setDepartSaving] = useState(false)
-  const [savingArr,    setSavingArr]    = useState<string | null>(null)
-  const [savingAll,    setSavingAll]    = useState(false)
+  const [departEntryId, setDepartEntryId] = useState<string | null>(null)
+  const [departOut,     setDepartOut]     = useState('')
+  const [departPause,   setDepartPause]   = useState('0')
+  const [departSaving,  setDepartSaving]  = useState(false)
+  const [savingArr,     setSavingArr]     = useState<string | null>(null)
+  const [savingAll,     setSavingAll]     = useState(false)
 
-  const isToday    = dateSel === todayStr()
-  const opEnCours  = operations.find(o => o.status === 'en_cours') ?? null
+  const isToday   = dateSel === todayStr()
+  const opEnCours = operations.find(o => o.status === 'en_cours') ?? null
 
-  /* Récupère l'opération en cours pour un worksite donné */
+  /* ── Helpers multi-segment ── */
+  function getEntriesForUser(uid: string): TimeEntry[] {
+    return entries.filter(e => e.user_id === uid)
+  }
+  function getActiveEntry(uid: string): TimeEntry | null {
+    return entries.find(e => e.user_id === uid && !e.clock_out) ?? null
+  }
+  function getAbsence(uid: string): Absence | null {
+    return absences.find(a => a.user_id === uid) ?? null
+  }
+
   function activeOpForWs(wsId: string): ActiveOp | null {
     return activeOps.find(o => o.worksite_id === wsId) ?? null
   }
-
-  /* Worksite assigné à un opérateur (fallback : worksite du chef) */
   function wsOfOp(op: User): string {
     return op.current_worksite_id ?? worksite?.id ?? ''
   }
@@ -714,23 +774,25 @@ export default function EquipePage() {
     setErreur('')
 
     const today = todayStr()
-    const [{ data: users }, { data: te, error: teErr }, { data: wsList }, { data: opsList }, { data: clInst }] = await Promise.all([
+    const [{ data: users }, { data: te, error: teErr }, { data: wsList }, { data: opsList }, { data: clInst }, { data: absData }] = await Promise.all([
       supabase.from('users').select('*').in('role', ['operator', 'chef']).or('archived.is.null,archived.eq.false').order('name'),
       supabase.from('timeentries').select('*').eq('date', dateSel).eq('worksite_id', worksite.id),
       supabase.from('worksites').select('id, name, client, status').neq('status', 'termine').order('created_at', { ascending: false }),
       supabase.from('operations').select('id, worksite_id, type, status').eq('status', 'en_cours'),
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
+      supabase.from('absences').select('*').eq('worksite_id', worksite.id).eq('date', dateSel),
     ])
 
     if (teErr) setErreur('Impossible de charger les pointages : ' + teErr.message)
 
-    const usersData = (users ?? []) as User[]
+    const usersData  = (users ?? []) as User[]
     const allEntries = (te ?? []) as TimeEntry[]
-    const userIds = new Set(usersData.map(u => u.id))
-    const list = allEntries.filter(e => userIds.has(e.user_id))
+    const userIds    = new Set(usersData.map(u => u.id))
+    const list       = allEntries.filter(e => userIds.has(e.user_id))
 
     setOperateurs(usersData.filter(u => !u.current_worksite_id || u.current_worksite_id === worksite!.id))
     setEntries(list)
+    setAbsences((absData ?? []) as Absence[])
     setAllWorksites((wsList ?? []) as Worksite[])
     setActiveOps((opsList ?? []) as ActiveOp[])
     setChecklistFaite((clInst ?? []).length > 0)
@@ -739,21 +801,17 @@ export default function EquipePage() {
   }, [worksite, dateSel])
 
   useEffect(() => { refresh(true) }, [refresh])
+  useEffect(() => { setDepartEntryId(null) }, [dateSel])
 
-  /* Réinitialise le formulaire départ à chaque changement de date */
-  useEffect(() => { setDepartOpId(null) }, [dateSel])
-
-  function getEntry(uid: string) { return entries.find(e => e.user_id === uid) }
-
-  /* ── Pointer arrivée (uniquement aujourd'hui) ── */
+  /* ── Pointer arrivée ── */
   async function arrivee(op: User) {
     if (!isToday) return
-    const opWsId = wsOfOp(op)
+    const opWsId  = wsOfOp(op)
     const opActif = activeOpForWs(opWsId)
 
     if (!opWsId) { setErreur(`${op.name} n'est affecté à aucun chantier.`); return }
     if (!opActif) {
-      setErreur(`Impossible de pointer ${op.name} : aucune opération en cours sur son chantier. Ouvrez d'abord une opération.`)
+      setErreur(`Impossible de pointer ${op.name} : aucune opération en cours. Ouvrez d'abord une opération.`)
       return
     }
 
@@ -772,13 +830,14 @@ export default function EquipePage() {
     await refresh()
   }
 
-  /* ── Pointer toute l'équipe d'un coup ── */
+  /* ── Pointer toute l'équipe ── */
   async function tousPresents() {
     if (!isToday || checklistFaite === false) return
     setSavingAll(true)
     setErreur('')
     const heure = nowHHMM() + ':00'
-    const sansPointage = operateurs.filter(op => !getEntry(op.id))
+    // Seulement ceux sans aucun créneau aujourd'hui (ni pointés, ni absents)
+    const sansPointage = operateurs.filter(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id))
     await Promise.all(sansPointage.map(async op => {
       const opWsId  = wsOfOp(op)
       const opActif = activeOpForWs(opWsId)
@@ -792,7 +851,7 @@ export default function EquipePage() {
     await refresh()
   }
 
-  /* ── Affecter un opérateur à un chantier ── */
+  /* ── Affecter à un chantier ── */
   async function affecter(wsId: string) {
     if (!affectModal || affectSaving) return
     const op = affectModal.op
@@ -804,9 +863,31 @@ export default function EquipePage() {
     await refresh()
   }
 
+  /* ── Absence ── */
+  async function marquerAbsent(type: string, note: string) {
+    if (!worksite || !chef || !absenceModal) return
+    const op = absenceModal.op
+    setAbsenceSaving(true)
+    const { error } = await supabase.from('absences').insert({
+      user_id: op.id, worksite_id: worksite.id, date: dateSel,
+      type, note: note.trim() || null, recorded_by: chef.id,
+    })
+    setAbsenceSaving(false)
+    if (error) { setErreur('Impossible d\'enregistrer l\'absence : ' + error.message); return }
+    setAbsenceModal(null)
+    await refresh()
+  }
+
+  async function annulerAbsence(uid: string) {
+    const a = getAbsence(uid)
+    if (!a) return
+    await supabase.from('absences').delete().eq('id', a.id)
+    setAbsences(prev => prev.filter(x => x.id !== a.id))
+  }
+
   /* ── Formulaire départ inline ── */
-  function ouvrirDepart(opId: string) {
-    setDepartOpId(opId)
+  function ouvrirDepart(entryId: string) {
+    setDepartEntryId(entryId)
     setDepartOut(isToday ? nowHHMM() : '')
     setDepartPause('0')
   }
@@ -829,9 +910,9 @@ export default function EquipePage() {
       .select()
 
     setDepartSaving(false)
-    if (error)                           { setErreur('Départ impossible : ' + error.message); return }
-    if (!data || data.length === 0)      { setErreur('Départ impossible : aucune ligne mise à jour'); return }
-    setDepartOpId(null)
+    if (error)                      { setErreur('Départ impossible : ' + error.message); return }
+    if (!data || data.length === 0) { setErreur('Départ impossible : aucune ligne mise à jour'); return }
+    setDepartEntryId(null)
     await refresh()
   }
 
@@ -896,48 +977,68 @@ export default function EquipePage() {
 
   const total = entries.reduce((s, e) => s + (calcHeures(e) ?? 0), 0)
 
+  /* ── Carte opérateur ── */
   function renderOpCard(op: User) {
-    const e          = getEntry(op.id)
-    const enCours    = !!e?.clock_in && !e?.clock_out
-    const aFini      = !!e?.clock_in && !!e?.clock_out
-    const heures     = e ? calcHeures(e) : null
-    const showDepart = departOpId === op.id
-    const opWsId     = wsOfOp(op)
-    const opWsName   = allWorksites.find(w => w.id === opWsId)?.name ?? null
-    const opActif    = activeOpForWs(opWsId)
-    const wsEnDefaut = opWsId === worksite?.id
+    const userEntries = getEntriesForUser(op.id)
+    const activeEntry = getActiveEntry(op.id)
+    const hasEntries  = userEntries.length > 0
+    const allDone     = hasEntries && userEntries.every(e => !!e.clock_out)
+    const absence     = getAbsence(op.id)
+    const userTotal   = userEntries.reduce((s, e) => s + (calcHeures(e) ?? 0), 0)
+    const showDepart  = activeEntry !== null && departEntryId === activeEntry.id
+    const opWsId      = wsOfOp(op)
+    const opWsName    = allWorksites.find(w => w.id === opWsId)?.name ?? null
+    const opActif     = activeOpForWs(opWsId)
+    const wsEnDefaut  = opWsId === worksite?.id
+
+    const avatarBg =
+      absence   ? '#fee2e2' :
+      activeEntry ? 'var(--color-ydem-light)' :
+      allDone   ? '#dcfce7' :
+      '#f1f5f9'
+
+    const avatarColor =
+      absence   ? '#dc2626' :
+      activeEntry ? 'var(--color-ydem-dark)' :
+      allDone   ? '#16a34a' :
+      '#6b7f8f'
 
     return (
       <div className="card" style={{ padding: '1rem' }}>
-        {/* Nom + badges */}
+        {/* ── Nom + badges ── */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-          <div style={{
-            width: '2.4rem', height: '2.4rem', borderRadius: '50%', flexShrink: 0,
-            background: enCours ? 'var(--color-ydem-light)' : aFini ? '#dcfce7' : '#f1f5f9',
-            color: enCours ? 'var(--color-ydem-dark)' : aFini ? '#16a34a' : '#6b7f8f',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '0.78rem', fontWeight: 700,
-          }}>
+          <div style={{ width: '2.4rem', height: '2.4rem', borderRadius: '50%', flexShrink: 0, background: avatarBg, color: avatarColor, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', fontWeight: 700 }}>
             {op.initials}
           </div>
           <div style={{ flex: 1 }}>
             <p style={{ margin: 0, fontWeight: 700, fontSize: '1rem' }}>{op.name}</p>
             <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.1rem', flexWrap: 'wrap' }}>
-              {enCours && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>En cours</span>}
-              {aFini   && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#dcfce7', color: '#16a34a', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Terminé</span>}
-              {e?.source === 'manuelle' && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#ffedd5', color: 'var(--color-alerte-orange)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Manuel</span>}
-              {e?.corrected_at && <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#f3e8ff', color: '#6b21a8', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Corrigé</span>}
+              {absence && (
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#fee2e2', color: '#dc2626', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>
+                  Absent · {ABSENCE_LABELS[absence.type]}
+                </span>
+              )}
+              {!absence && activeEntry && (
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, background: 'var(--color-ydem-light)', color: 'var(--color-ydem-dark)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>
+                  En cours
+                </span>
+              )}
+              {!absence && allDone && (
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#dcfce7', color: '#16a34a', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>
+                  Terminé · {userEntries.length > 1 ? `${userEntries.length} créneaux` : '1 créneau'}
+                </span>
+              )}
+              {userEntries.some(e => e.source === 'manuelle' && !e.corrected_at) && (
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#ffedd5', color: 'var(--color-alerte-orange)', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Manuel</span>
+              )}
+              {userEntries.some(e => !!e.corrected_at) && (
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, background: '#f3e8ff', color: '#6b21a8', borderRadius: '999px', padding: '0.05rem 0.45rem' }}>Corrigé</span>
+              )}
             </div>
           </div>
-          {e && !feuilleOk && (
-            <button onClick={() => { setDepartOpId(null); setModal({ kind: 'corriger', op, entry: e }) }}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.45rem', cursor: 'pointer', padding: '0.35rem 0.65rem', color: 'var(--color-texte-doux)', fontSize: '0.78rem', fontWeight: 600, minHeight: '2.2rem' }}>
-              <Edit2 size={14} /> Corriger
-            </button>
-          )}
         </div>
 
-        {/* Chantier assigné */}
+        {/* ── Chantier assigné ── */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', background: opActif ? 'var(--color-fond)' : '#fff7ed', borderRadius: '0.55rem', border: `1px solid ${opActif ? 'var(--color-bordure)' : '#fed7aa'}` }}>
           <MapPin size={14} color={opActif ? 'var(--color-ydem-dark)' : '#d97706'} style={{ flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -951,7 +1052,7 @@ export default function EquipePage() {
               </p>
             ) : (
               <p style={{ margin: 0, fontSize: '0.7rem', color: '#d97706', fontWeight: 600 }}>
-                ⚠ Pas d'opération ouverte
+                Pas d'opération ouverte
               </p>
             )}
           </div>
@@ -963,51 +1064,99 @@ export default function EquipePage() {
           )}
         </div>
 
-        {/* Horaires */}
-        {e && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', marginBottom: '0.75rem', background: 'var(--color-fond)', borderRadius: '0.65rem', overflow: 'hidden', border: '1px solid var(--color-bordure)' }}>
-            {[
-              { label: 'ARRIVÉE', val: fmt(e.clock_in) },
-              { label: 'DÉPART',  val: fmt(e.clock_out), muted: !e.clock_out },
-              { label: 'TOTAL',   val: heures !== null ? fmtH(heures) : '—', muted: heures === null },
-            ].map(({ label, val, muted }, i) => (
-              <div key={label} style={{ padding: '0.6rem 0.75rem', borderRight: i < 2 ? '1px solid var(--color-bordure)' : 'none' }}>
-                <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--color-texte-doux)', fontWeight: 700 }}>{label}</p>
-                <p style={{ margin: '0.1rem 0 0', fontSize: '1.05rem', fontWeight: 700, color: muted ? 'var(--color-texte-doux)' : 'var(--color-texte)' }}>{val}</p>
+        {/* ── Absence ── */}
+        {absence && (
+          <div style={{ background: '#fee2e2', border: '1.5px solid #fca5a5', borderRadius: '0.65rem', padding: '0.65rem 0.85rem', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div>
+                <p style={{ margin: 0, fontWeight: 700, fontSize: '0.88rem', color: '#7f1d1d' }}>
+                  {ABSENCE_LABELS[absence.type]}
+                </p>
+                {absence.note && (
+                  <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#991b1b' }}>{absence.note}</p>
+                )}
               </div>
-            ))}
+              {!feuilleOk && isToday && (
+                <button
+                  onClick={() => annulerAbsence(op.id)}
+                  style={{ background: 'none', border: '1px solid #fca5a5', borderRadius: '0.45rem', cursor: 'pointer', padding: '0.3rem 0.6rem', fontSize: '0.75rem', color: '#dc2626', fontWeight: 600 }}>
+                  Annuler
+                </button>
+              )}
+            </div>
           </div>
         )}
 
-        {e && (e.pause_min ?? 0) > 0 && (
-          <p style={{ margin: '0 0 0.5rem', fontSize: '0.78rem', color: 'var(--color-texte-doux)', textAlign: 'right' }}>
-            Pause : {e.pause_min} min
-          </p>
-        )}
+        {/* ── Créneaux ── */}
+        {hasEntries && !absence && (
+          <div style={{ marginBottom: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+            {userEntries.map((e, idx) => {
+              const h = calcHeures(e)
+              return (
+                <div key={e.id} style={{ background: 'var(--color-fond)', borderRadius: '0.55rem', overflow: 'hidden' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto auto', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.65rem' }}>
+                    {/* Label créneau */}
+                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-texte-doux)', minWidth: '3.5rem' }}>
+                      {userEntries.length > 1 ? `Créneau ${idx + 1}` : 'Horaires'}
+                    </span>
+                    {/* Horaires */}
+                    <span style={{ fontSize: '0.85rem', color: 'var(--color-texte)', fontWeight: 600 }}>
+                      {fmt(e.clock_in)}
+                      {' → '}
+                      {e.clock_out ? fmt(e.clock_out) : <span style={{ color: 'var(--color-ydem)', fontWeight: 700 }}>en cours</span>}
+                      {(e.pause_min ?? 0) > 0 && (
+                        <span style={{ fontSize: '0.72rem', color: 'var(--color-texte-doux)', marginLeft: '0.35rem' }}>
+                          (pause {e.pause_min}m)
+                        </span>
+                      )}
+                    </span>
+                    {/* Total */}
+                    <span style={{ fontWeight: 700, fontSize: '0.88rem', color: h !== null ? 'var(--color-ydem-dark)' : 'var(--color-texte-doux)' }}>
+                      {h !== null ? fmtH(h) : '—'}
+                    </span>
+                    {/* Corriger ce créneau */}
+                    {!feuilleOk && e.clock_out && (
+                      <button
+                        onClick={() => { setDepartEntryId(null); setModal({ kind: 'corriger', op, entry: e }) }}
+                        style={{ background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.35rem', cursor: 'pointer', padding: '0.2rem 0.4rem', color: 'var(--color-texte-doux)', display: 'flex', alignItems: 'center' }}>
+                        <Edit2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                  {/* Traçabilité */}
+                  {(e.corrected_at || e.source === 'manuelle') && (
+                    <div style={{ padding: '0.2rem 0.65rem 0.35rem', borderTop: '1px solid rgba(0,0,0,0.06)', background: e.corrected_at ? '#faf5ff' : '#fff7ed' }}>
+                      <p style={{ margin: 0, fontSize: '0.68rem', color: e.corrected_at ? '#6b21a8' : '#c2410c', fontWeight: 600 }}>
+                        {e.corrected_at
+                          ? `Corrigé — ${formatDateHeure(e.corrected_at)}`
+                          : 'Saisie manuelle'
+                        }
+                        {e.correction_reason ? ` · ${e.correction_reason}` : ''}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
 
-        {/* Traçabilité */}
-        {e && (e.corrected_at || e.source === 'manuelle') && (
-          <div style={{ marginBottom: '0.65rem', padding: '0.45rem 0.75rem', borderRadius: '0.5rem', background: e.corrected_at ? '#faf5ff' : '#fff7ed', border: `1px solid ${e.corrected_at ? '#d8b4fe' : '#fed7aa'}` }}>
-            <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, color: e.corrected_at ? '#6b21a8' : '#c2410c' }}>
-              {e.corrected_at
-                ? `Corrigé par ${operateurs.find(u => u.id === e.corrected_by)?.name ?? 'Chef'} — ${formatDateHeure(e.corrected_at)}`
-                : 'Saisie manuelle (tablette absente)'
-              }
-            </p>
-            {e.correction_reason && (
-              <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: 'var(--color-texte-doux)' }}>
-                Motif : {e.correction_reason}
-              </p>
+            {/* Total multi-créneaux */}
+            {userEntries.length > 1 && userTotal > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.2rem' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
+                  Total : {fmtH(userTotal)}
+                </span>
+              </div>
             )}
           </div>
         )}
 
-        {/* Actions */}
-        {!feuilleOk && (
-          !e ? (
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+        {/* ── Actions ── */}
+        {!feuilleOk && !absence && (
+          !hasEntries ? (
+            /* Pas encore pointé */
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               {isToday && checklistFaite !== false && opActif && (
-                <button className="btn btn-primary btn-lg" style={{ flex: 3 }}
+                <button className="btn btn-primary btn-lg" style={{ flex: 3, minWidth: '10rem' }}
                   onClick={() => arrivee(op)} disabled={savingArr === op.id}>
                   {savingArr === op.id
                     ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
@@ -1027,20 +1176,31 @@ export default function EquipePage() {
                   <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>Ouvrir une opération d'abord</span>
                 </div>
               )}
-              <button className="btn btn-secondary" style={{ flex: isToday ? 1 : undefined, minHeight: '3.5rem', width: isToday ? undefined : '100%' }}
+              {isToday && (
+                <button
+                  onClick={() => setAbsenceModal({ op })}
+                  style={{ flex: 1, minWidth: '3rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', background: 'var(--color-fond)', border: '1.5px solid #fca5a5', borderRadius: '0.65rem', cursor: 'pointer', padding: '0.65rem 0.5rem', minHeight: '3.5rem', fontSize: '0.78rem', color: '#dc2626', fontWeight: 600 }}
+                  title="Marquer absent">
+                  <UserX size={16} />
+                  {!opActif && <span>Absent</span>}
+                </button>
+              )}
+              <button className="btn btn-secondary" style={{ flex: isToday ? 'none' : undefined, minHeight: '3.5rem', minWidth: '3rem', width: isToday ? undefined : '100%' }}
                 onClick={() => setModal({ kind: 'manuel', op })} title="Saisie manuelle">
                 <Plus size={17} />
                 {!isToday && <span style={{ marginLeft: '0.4rem', fontSize: '0.85rem' }}>Saisie manuelle</span>}
               </button>
             </div>
 
-          ) : enCours && !showDepart ? (
+          ) : activeEntry && !showDepart ? (
+            /* Arrivée pointée, en attente du départ */
             <button className="btn btn-lg btn-full" style={{ background: '#16a34a', color: '#fff' }}
-              onClick={() => ouvrirDepart(op.id)}>
+              onClick={() => ouvrirDepart(activeEntry.id)}>
               <LogOutIcon size={18} /> Pointer le départ
             </button>
 
-          ) : enCours && showDepart ? (
+          ) : activeEntry && showDepart ? (
+            /* Formulaire départ inline */
             <div style={{ background: 'var(--color-ydem-light)', borderRadius: '0.75rem', padding: '0.85rem', marginTop: '0.25rem' }}>
               <p style={{ margin: '0 0 0.65rem', fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
                 Confirmer le départ
@@ -1057,22 +1217,34 @@ export default function EquipePage() {
               </div>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button className="btn btn-secondary" style={{ flex: 1, minHeight: '3rem' }}
-                  onClick={() => setDepartOpId(null)} disabled={departSaving}>
+                  onClick={() => setDepartEntryId(null)} disabled={departSaving}>
                   Annuler
                 </button>
                 <button className="btn btn-lg" style={{ flex: 2, background: '#16a34a', color: '#fff' }}
-                  onClick={() => confirmerDepart(e!.id, e!.clock_in)} disabled={departSaving}>
+                  onClick={() => confirmerDepart(activeEntry.id, activeEntry.clock_in)} disabled={departSaving}>
                   {departSaving
                     ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                    : '✓ Enregistrer le départ'
+                    : 'Enregistrer le départ'
                   }
                 </button>
               </div>
             </div>
 
-          ) : aFini ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#16a34a', fontSize: '0.88rem', fontWeight: 600, paddingTop: '0.25rem' }}>
-              <CheckCircle size={17} /> Journée enregistrée
+          ) : allDone ? (
+            /* Tous les créneaux terminés — option ajouter un créneau */
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#16a34a', fontSize: '0.88rem', fontWeight: 600, paddingTop: '0.1rem' }}>
+                <CheckCircle size={17} /> Journée enregistrée
+              </div>
+              {isToday && opActif && (
+                <button
+                  onClick={() => arrivee(op)} disabled={savingArr === op.id}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--color-fond)', border: '1.5px solid var(--color-ydem)', borderRadius: '0.55rem', cursor: 'pointer', padding: '0.55rem 0.85rem', fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
+                  {savingArr === op.id
+                    ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                    : <><PlusCircle size={15} /> Ajouter un créneau</>}
+                </button>
+              )}
             </div>
           ) : null
         )}
@@ -1100,12 +1272,11 @@ export default function EquipePage() {
 
   return (
     <div>
-
       {/* ── Onglets ── */}
       <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1rem' }}>
         {([
-          { id: 'feuille', label: 'Feuille',   icon: <CalendarDays size={14} /> },
-          { id: 'mois',    label: 'Par mois',  icon: <Calendar size={14} /> },
+          { id: 'feuille', label: 'Feuille',      icon: <CalendarDays size={14} /> },
+          { id: 'mois',    label: 'Par mois',     icon: <Calendar size={14} /> },
           { id: 'recap',   label: 'Heures / op.', icon: <BarChart2 size={14} /> },
         ] as const).map(tab => (
           <button
@@ -1126,15 +1297,14 @@ export default function EquipePage() {
         ))}
       </div>
 
-      {/* ────────────────── VUE FEUILLE ────────────────── */}
+      {/* ────────── VUE FEUILLE ────────── */}
       {onglet === 'feuille' && (
         <>
           {/* Navigation date */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem', background: 'var(--color-ydem-light)', borderRadius: '0.75rem', padding: '0.65rem 0.85rem' }}>
             <button
               onClick={() => setDateSel(prevDate(dateSel))}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-ydem-dark)', display: 'flex' }}
-            >
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--color-ydem-dark)', display: 'flex' }}>
               <ChevronLeft size={22} />
             </button>
             <div style={{ flex: 1, textAlign: 'center' }}>
@@ -1144,41 +1314,37 @@ export default function EquipePage() {
               {!isToday && (
                 <button onClick={() => setDateSel(todayStr())}
                   style={{ background: 'rgba(255,255,255,0.6)', border: 'none', borderRadius: '0.4rem', padding: '0.15rem 0.6rem', marginTop: '0.15rem', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-ydem-dark)' }}>
-                  ← Aujourd'hui
+                  Aujourd'hui
                 </button>
               )}
             </div>
             <button
               onClick={() => { if (!isToday) setDateSel(nextDate(dateSel)) }}
               disabled={isToday}
-              style={{ background: 'none', border: 'none', cursor: isToday ? 'default' : 'pointer', padding: '0.25rem', color: isToday ? 'var(--color-bordure)' : 'var(--color-ydem-dark)', display: 'flex' }}
-            >
+              style={{ background: 'none', border: 'none', cursor: isToday ? 'default' : 'pointer', padding: '0.25rem', color: isToday ? 'var(--color-bordure)' : 'var(--color-ydem-dark)', display: 'flex' }}>
               <ChevronRight size={22} />
             </button>
           </div>
 
-          {/* Bandeau checklist non faite */}
+          {/* Checklist non faite */}
           {isToday && checklistFaite === false && (
             <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', background: '#fff7ed', border: '2px solid #fb923c', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '0.65rem' }}>
               <ClipboardList size={18} color="#c2410c" style={{ flexShrink: 0, marginTop: '0.05rem' }} />
               <div style={{ flex: 1 }}>
-                <p style={{ margin: 0, fontWeight: 700, fontSize: '0.88rem', color: '#9a3412' }}>
-                  Checklist du matin non faite
-                </p>
+                <p style={{ margin: 0, fontWeight: 700, fontSize: '0.88rem', color: '#9a3412' }}>Checklist du matin non faite</p>
                 <p style={{ margin: '0.2rem 0 0.5rem', fontSize: '0.78rem', color: '#9a3412' }}>
                   Le pointage est bloqué tant que la checklist n'est pas validée.
                 </p>
                 <button
                   onClick={() => setShowChecklist(true)}
-                  style={{ background: '#c2410c', color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.45rem 0.85rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                >
+                  style={{ background: '#c2410c', color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.45rem 0.85rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                   <ClipboardList size={15} /> Faire la checklist maintenant
                 </button>
               </div>
             </div>
           )}
 
-          {/* Bandeau opération active / bloquant */}
+          {/* Opération active */}
           {isToday && checklistFaite !== false && !opEnCours && (
             <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', background: '#fee2e2', border: '2px solid #fca5a5', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
               <AlertCircle size={18} color="#dc2626" style={{ flexShrink: 0, marginTop: '0.05rem' }} />
@@ -1187,7 +1353,7 @@ export default function EquipePage() {
                   Pointage bloqué — aucune opération ouverte
                 </p>
                 <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: '#991b1b' }}>
-                  Ouvrez d'abord une opération depuis l'onglet <strong>Le chantier</strong> avant de pointer l'équipe.
+                  Ouvrez d'abord une opération depuis l'onglet <strong>Le chantier</strong>.
                 </p>
               </div>
             </div>
@@ -1217,8 +1383,8 @@ export default function EquipePage() {
             </div>
           )}
 
-          {/* Bouton "Toute l'équipe est là" */}
-          {isToday && checklistFaite !== false && operateurs.some(op => !getEntry(op.id) && activeOpForWs(wsOfOp(op))) && (
+          {/* Pointer toute l'équipe */}
+          {isToday && checklistFaite !== false && operateurs.some(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id) && activeOpForWs(wsOfOp(op))) && (
             <button
               onClick={tousPresents}
               disabled={savingAll}
@@ -1231,12 +1397,12 @@ export default function EquipePage() {
             </button>
           )}
 
-          {/* Cartes opérateurs — groupés : en cours / terminés en premier, non-pointés en bas */}
+          {/* Cartes opérateurs */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1.25rem' }}>
             {(() => {
-              const presents  = operateurs.filter(op => !!getEntry(op.id))
-              const absents   = operateurs.filter(op => !getEntry(op.id))
-              const groupes   = [...presents, ...absents]
+              const presents = operateurs.filter(op => getEntriesForUser(op.id).length > 0 || !!getAbsence(op.id))
+              const absents  = operateurs.filter(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id))
+              const groupes  = [...presents, ...absents]
               const separateur = presents.length > 0 && absents.length > 0
               return groupes.map((op, idx) => {
                 const showSep = separateur && idx === presents.length
@@ -1269,14 +1435,13 @@ export default function EquipePage() {
             </div>
           )}
 
-          {/* Aucun pointage sur date passée */}
           {entries.length === 0 && !isToday && !initLoad && (
             <div className="card" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--color-texte-doux)', marginBottom: '1rem' }}>
               <p style={{ margin: 0 }}>Aucun pointage ce jour.</p>
             </div>
           )}
 
-          {/* Valider la feuille — en bas */}
+          {/* Valider la feuille */}
           {entries.length > 0 && !feuilleOk && (
             <div style={{ position: 'sticky', bottom: 0, paddingBottom: '0.75rem', paddingTop: '0.25rem', background: 'var(--color-surface)', borderTop: '1px solid var(--color-bordure)' }}>
               <button className="btn btn-primary btn-lg btn-full" onClick={validerFeuille}>
@@ -1287,15 +1452,15 @@ export default function EquipePage() {
         </>
       )}
 
-      {/* ────────────────── VUE PAR MOIS ────────────────── */}
+      {/* ────────── VUE PAR MOIS ────────── */}
       {onglet === 'mois' && (
         <VueMensuelle worksiteId={worksite.id} operateurs={operateurs} />
       )}
 
-      {/* ────────────────── VUE RÉCAP ────────────────── */}
+      {/* ────────── VUE RÉCAP ────────── */}
       {onglet === 'recap' && (
         <>
-          <p style={{ margin: '0 0 1rem', fontSize: 0.82 + 'rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>
+          <p style={{ margin: '0 0 1rem', fontSize: '0.82rem', color: 'var(--color-texte-doux)', fontWeight: 600 }}>
             Heures cumulées par opération — {worksite.name}
           </p>
           <RecapSection worksiteId={worksite.id} operations={operations} />
@@ -1311,7 +1476,7 @@ export default function EquipePage() {
         />
       )}
 
-      {/* Modale affectation chantier */}
+      {/* Modale affectation */}
       {affectModal && (
         <AffecterModal
           op={affectModal.op}
@@ -1320,6 +1485,16 @@ export default function EquipePage() {
           onSave={affecter}
           onCancel={() => setAffectModal(null)}
           saving={affectSaving}
+        />
+      )}
+
+      {/* Modale absence */}
+      {absenceModal && (
+        <AbsenceModal
+          op={absenceModal.op}
+          onSave={marquerAbsent}
+          onCancel={() => setAbsenceModal(null)}
+          saving={absenceSaving}
         />
       )}
 
