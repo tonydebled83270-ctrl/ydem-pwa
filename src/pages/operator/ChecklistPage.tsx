@@ -1,5 +1,5 @@
 import { useWorksite } from '@/hooks/useWorksite'
-import { OPERATION_LABELS, type OperationType } from '@/types'
+import { opLabel } from '@/types'
 import { ClipboardList, Loader, CheckCircle } from 'lucide-react'
 import ChecklistFinWidget from '@/components/ChecklistFinWidget'
 
@@ -40,7 +40,7 @@ export default function OperatorChecklistPage() {
             Checklist qualité
           </p>
           <p style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
-            {OPERATION_LABELS[opEnCours.type as OperationType] ?? opEnCours.type}
+            {opLabel(opEnCours)}
           </p>
         </div>
       </div>

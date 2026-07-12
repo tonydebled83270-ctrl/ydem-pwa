@@ -12,22 +12,24 @@ export default function InstallationEntryPage() {
   useEffect(() => {
     if (!user?.id) return
     async function route() {
-      /* 1. Chantier actif */
+      /* 1. Chantier actif : localStorage d'abord, puis profil */
+      const lsWsId = localStorage.getItem('ydem_active_worksite')
       const { data: profile } = await supabase
         .from('users').select('current_worksite_id').eq('id', user!.id).maybeSingle()
+      const wsId = lsWsId ?? profile?.current_worksite_id ?? null
 
-      if (!profile?.current_worksite_id) {
+      if (!wsId) {
         navigate('/chef/installation/vue', { replace: true }); return
       }
 
       /* 2. Installation active sur ce chantier */
       setStatus('Recherche de l\'installation…')
       const { data: inst } = await supabase
-        .from('installations').select('id')
-        .eq('chantier_id', profile.current_worksite_id).eq('statut', 'actif').maybeSingle()
+        .from('installations').select('id, chantier_id')
+        .eq('chantier_id', wsId).eq('statut', 'actif').maybeSingle()
 
       if (!inst) {
-        navigate('/chef/installation/vue', { replace: true }); return
+        navigate(`/chef/installation/vue?wsid=${wsId}`, { replace: true }); return
       }
 
       /* 3. Journée d'aujourd'hui */
@@ -39,16 +41,16 @@ export default function InstallationEntryPage() {
 
       if (!journee) {
         /* Pas encore de journée → démarrage du matin */
-        navigate('/chef/installation/demarrage', { replace: true }); return
+        navigate(`/chef/installation/demarrage?wsid=${wsId}`, { replace: true }); return
       }
 
       if (journee.heure_fin) {
         /* Journée clôturée → vue monitoring */
-        navigate('/chef/installation/vue', { replace: true }); return
+        navigate(`/chef/installation/vue?wsid=${wsId}`, { replace: true }); return
       }
 
       /* Journée en cours → suivi terrain */
-      navigate('/chef/installation/terrain', { replace: true })
+      navigate(`/chef/installation/terrain?wsid=${wsId}`, { replace: true })
     }
     route()
   }, [user?.id])

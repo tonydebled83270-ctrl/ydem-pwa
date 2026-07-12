@@ -237,9 +237,9 @@ export default function RecapHebdoPage() {
   const load = useCallback(async () => {
     setLoading(true)
     const [{ data: u }, { data: ag }, { data: te }] = await Promise.all([
-      supabase.from('users').select('*').in('role', ['operator', 'chef']).or('archived.is.null,archived.eq.false').order('name'),
+      supabase.from('users').select('id,name,agence_id').in('role', ['operator', 'chef']).or('archived.is.null,archived.eq.false').neq('is_demo', true).neq('ghost_worker', true).order('name'),
       supabase.from('agences').select('*').order('name'),
-      supabase.from('timeentries').select('*').gte('date', debut).lte('date', fin),
+      supabase.from('timeentries').select('user_id,date,clock_in,clock_out,pause_min,source,corrected_at,correction_reason,validated_at').gte('date', debut).lte('date', fin),
     ])
     setUsers((u ?? []) as User[])
     setAgences((ag ?? []) as Agence[])

@@ -41,7 +41,7 @@ export function useWorksite(): WorksiteData {
         if (profile?.current_worksite_id) {
           const { data } = await supabase
             .from('worksites')
-            .select('*')
+            .select('id,name,detail,client,location,paint_system,coats,status,assigned_chef_id,created_by,created_at')
             .eq('id', profile.current_worksite_id)
             .neq('status', 'termine')
             .maybeSingle()
@@ -53,32 +53,8 @@ export function useWorksite(): WorksiteData {
       if (!ws && userId) {
         const { data } = await supabase
           .from('worksites')
-          .select('*')
+          .select('id,name,detail,client,location,paint_system,coats,status,assigned_chef_id,created_by,created_at')
           .eq('assigned_chef_id', userId)
-          .neq('status', 'termine')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (data) ws = data as Worksite
-      }
-
-      /* 2. Fallback : premier chantier "en_cours" */
-      if (!ws) {
-        const { data } = await supabase
-          .from('worksites')
-          .select('*')
-          .eq('status', 'en_cours')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (data) ws = data as Worksite
-      }
-
-      /* 3. Dernier recours : n'importe quel chantier non terminé */
-      if (!ws) {
-        const { data } = await supabase
-          .from('worksites')
-          .select('*')
           .neq('status', 'termine')
           .order('created_at', { ascending: false })
           .limit(1)
@@ -89,7 +65,7 @@ export function useWorksite(): WorksiteData {
       if (cancelled) return
 
       if (!ws) {
-        setError('Aucun chantier actif trouvé.')
+        setError('Aucun chantier assigné. Demande à ton chef de t\'affecter à un chantier.')
         setLoading(false)
         return
       }

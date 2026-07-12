@@ -36,7 +36,7 @@ export default function EquipePage() {
   async function load() {
     setLoading(true)
     const [{ data: u }, { data: w }, { data: ag }] = await Promise.all([
-      supabase.from('users').select('*').in('role', ['operator', 'chef', 'admin']).order('name'),
+      supabase.from('users').select('id,name,initials,role,archived,is_demo,current_worksite_id,agence_id,ghost_worker').in('role', ['operator', 'chef', 'admin']).order('name'),
       supabase.from('worksites').select('id,name,status').neq('status', 'termine').order('name'),
       supabase.from('agences').select('*').order('name'),
     ])

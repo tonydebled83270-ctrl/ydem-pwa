@@ -89,8 +89,9 @@ export default function VueEnsemblePage() {
   const load = useCallback(async () => {
       const { data: ws } = await supabase
         .from('worksites')
-        .select('*')
+        .select('id,name,client,location,status,created_at')
         .order('created_at', { ascending: false })
+        .limit(100)
 
       if (!ws || ws.length === 0) { setLoading(false); return }
 
@@ -100,7 +101,7 @@ export default function VueEnsemblePage() {
       const [{ data: allOps }, { data: allTe }, { data: allConsPlanned }, { data: allConsVar }, { data: allResCrit }, { data: allBlocages }] = await Promise.all([
         supabase
           .from('operations')
-          .select('id, worksite_id, type, status, planned_hours')
+          .select('id, worksite_id, type, status, planned_hours, custom_label')
           .in('worksite_id', wsIds),
         supabase
           .from('timeentries')
@@ -152,7 +153,7 @@ export default function VueEnsemblePage() {
             if (actual <= planned) return null
             const ecart = Math.round((actual - planned) * 10) / 10
             const pct   = Math.round(((actual - planned) / planned) * 100)
-            return { label: OPERATION_LABELS[o.type as OperationType] ?? o.type, ecart, pct }
+            return { label: o.custom_label ?? OPERATION_LABELS[o.type as OperationType] ?? o.type, ecart, pct }
           })
           .filter((x): x is OpOverrun => x !== null)
           .sort((a, b) => b.pct - a.pct)

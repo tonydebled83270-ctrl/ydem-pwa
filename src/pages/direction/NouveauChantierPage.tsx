@@ -138,7 +138,7 @@ export default function NouveauChantierPage() {
       /* Étapes personnalisées depuis le type — embarque les 3 checklists */
       ops = selectedType.steps.map((step, i) => ({
         worksite_id:                  ws.id,
-        type:                         'installation',  // type SQL par défaut (contrainte levée côté DB)
+        type:                         step.type ?? 'installation',
         custom_label:                 step.label,
         step_checklist:               step.checklist                ?? [],
         step_checklist_debut:         step.checklist_debut          ?? [],

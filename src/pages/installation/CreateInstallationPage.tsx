@@ -34,6 +34,7 @@ interface EquipSlot {
   equipement_id:           string
   compresseur_eq_id:       string | null
   tremie_eq_id:            string | null
+  depoussiéreur_eq_id:     string | null
   niveau_gnr_depart:       string
   quantite_abrasif_depart: string
   eq: Equipement
@@ -126,6 +127,7 @@ export default function CreateInstallationPage() {
       equipement_id:           eq.id,
       compresseur_eq_id:       null,
       tremie_eq_id:            null,
+      depoussiéreur_eq_id:     null,
       niveau_gnr_depart:       String(eq.capacite_gnr    ?? 0),
       quantite_abrasif_depart: String(eq.capacite_tremie ?? 0),
       eq,
@@ -141,23 +143,36 @@ export default function CreateInstallationPage() {
     setSlots(prev => prev.map(s => s.equipement_id === id ? { ...s, ...p } : s))
   }
 
-  const compresseurs       = slots.filter(s => s.eq.type === 'compresseur')
-  const tremies            = slots.filter(s => s.eq.type === 'tremie')
-  const sableuses          = slots.filter(s => s.eq.type === 'sableuse')
-  const sableuseSansTremie = sableuses.filter(s => !s.tremie_eq_id && tremies.length > 0)
-  const peutCreer          = worksiteId && nom.trim() && slots.length > 0 && sableuseSansTremie.length === 0
+  const compresseurs        = slots.filter(s => s.eq.type === 'compresseur')
+  const tremies             = slots.filter(s => s.eq.type === 'tremie')
+  const depoussiéreurs      = slots.filter(s => s.eq.type === 'depoussiéreur')
+  const sableuses           = slots.filter(s => s.eq.type === 'sableuse')
+  const sableuseSansTremie  = sableuses.filter(s => !s.tremie_eq_id && tremies.length > 0)
+  const peutCreer           = worksiteId && nom.trim() && slots.length > 0 && sableuseSansTremie.length === 0
+
+  /* Raisons pour lesquelles le bouton est grisé */
+  const raisonsBloquees: string[] = []
+  if (!worksiteId)                      raisonsBloquees.push('Sélectionne un chantier')
+  if (!nom.trim())                      raisonsBloquees.push("Donne un nom à l'installation")
+  if (slots.length === 0)               raisonsBloquees.push('Ajoute au moins un équipement')
+  if (sableuseSansTremie.length > 0)    raisonsBloquees.push(`${sableuseSansTremie.length} sableuse(s) sans trémie assignée`)
 
   async function creer() {
     if (!peutCreer) return
     setSaving(true); setSaveError(null)
 
+    /* 1. Créer l'installation */
     const { data: inst, error: instErr } = await supabase
       .from('installations')
       .insert({ chantier_id: worksiteId, nom: nom.trim(), date_debut: new Date().toISOString().slice(0, 10), statut: 'actif' })
       .select().single()
 
-    if (instErr || !inst) { setSaveError('Erreur lors de la création.'); setSaving(false); return }
+    if (instErr || !inst) {
+      setSaveError(`Erreur création installation : ${instErr?.message ?? 'réponse vide'} (code ${instErr?.code ?? '?'})`)
+      setSaving(false); return
+    }
 
+    /* 2. Insérer les équipements */
     const ieMap = new Map<string, string>()
     for (const slot of slots) {
       const { data: ie, error: ieErr } = await supabase
@@ -170,23 +185,43 @@ export default function CreateInstallationPage() {
           heure_chargement:        new Date().toISOString(),
         })
         .select('id').single()
-      if (ieErr || !ie) { setSaveError(`Erreur pour ${slot.eq.nom}.`); setSaving(false); return }
+      if (ieErr || !ie) {
+        setSaveError(`Erreur équipement "${slot.eq.nom}" : ${ieErr?.message ?? 'réponse vide'}`)
+        setSaving(false); return
+      }
       ieMap.set(slot.equipement_id, ie.id)
     }
 
+    /* 3. Liens compresseur/trémie par sableuse (ignorer l'erreur depoussiéreur_ie_id si colonne absente) */
     for (const slot of sableuses) {
       const ieId       = ieMap.get(slot.equipement_id)
-      const cmpIeId    = slot.compresseur_eq_id ? (ieMap.get(slot.compresseur_eq_id) ?? null) : null
-      const tremieIeId = slot.tremie_eq_id      ? (ieMap.get(slot.tremie_eq_id)      ?? null) : null
-      if (ieId && (cmpIeId || tremieIeId)) {
+      const cmpIeId    = slot.compresseur_eq_id  ? (ieMap.get(slot.compresseur_eq_id)  ?? null) : null
+      const tremieIeId = slot.tremie_eq_id        ? (ieMap.get(slot.tremie_eq_id)        ?? null) : null
+      if (ieId) {
         await supabase.from('installation_equipements')
           .update({ compresseur_ie_id: cmpIeId, tremie_ie_id: tremieIeId })
           .eq('id', ieId)
       }
     }
 
+    /* 4. Vérification : peut-on retrouver l'installation tout de suite ? */
+    const { data: check, error: checkErr } = await supabase
+      .from('installations').select('id, statut')
+      .eq('id', inst.id).maybeSingle()
+
+    if (!check) {
+      setSaveError(`Installation créée (id: ${inst.id.slice(0,8)}…) mais introuvable en lecture : ${checkErr?.message ?? 'vide'}. Essayez d'actualiser.`)
+      setSaving(false); return
+    }
+
+    /* 5. Mémoriser le chantier et naviguer */
+    localStorage.setItem('ydem_active_worksite', worksiteId)
+    if (user?.id) {
+      supabase.from('users').update({ current_worksite_id: worksiteId }).eq('id', user.id).then(() => {})
+    }
+
     setSaving(false)
-    navigate('/chef/installation')
+    navigate(`/chef/installation/vue?wsid=${worksiteId}&inst=${inst.id}`)
   }
 
   /* ─── Chargement ─── */
@@ -233,7 +268,8 @@ export default function CreateInstallationPage() {
       </header>
 
       {/* ── Contenu ── */}
-      <div style={{ flex: 1, padding: '14px 16px 84px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* padding-bottom = bottom-nav (4.5rem) + bouton créer (~90px) */}
+      <div style={{ flex: 1, padding: '14px 16px 180px', display: 'flex', flexDirection: 'column', gap: 12 }}>
 
         {/* Chantier + Nom */}
         <div style={{ background: '#fff', borderRadius: 14, border: '1.5px solid #e2e8f0', padding: '14px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
@@ -315,18 +351,24 @@ export default function CreateInstallationPage() {
                 {/* Sableuse → assignation */}
                 {slot.eq.type === 'sableuse' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {compresseurs.length > 0 && (
-                      <div>
-                        <p style={{ margin: '0 0 5px', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Compresseur</p>
+
+                    {/* Compresseur */}
+                    <div>
+                      <p style={{ margin: '0 0 5px', fontSize: '0.7rem', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.06em' }}>⚡ Compresseur</p>
+                      {compresseurs.length > 0 ? (
                         <select value={slot.compresseur_eq_id ?? ''} onChange={e => patch(slot.equipement_id, { compresseur_eq_id: e.target.value || null })} style={SEL}>
                           <option value="">— non assigné —</option>
                           {compresseurs.map(c => <option key={c.equipement_id} value={c.equipement_id}>{c.eq.nom}</option>)}
                         </select>
-                      </div>
-                    )}
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>Ajoute un compresseur dans la liste.</p>
+                      )}
+                    </div>
+
+                    {/* Trémie */}
                     <div>
-                      <p style={{ margin: '0 0 5px', fontSize: '0.7rem', fontWeight: 700, color: !slot.tremie_eq_id && tremies.length > 0 ? '#d97706' : '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                        Trémie {!slot.tremie_eq_id && tremies.length > 0 ? '⚠' : ''}
+                      <p style={{ margin: '0 0 5px', fontSize: '0.7rem', fontWeight: 700, color: !slot.tremie_eq_id && tremies.length > 0 ? '#d97706' : '#d97706', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                        ◉ Trémie {!slot.tremie_eq_id && tremies.length > 0 ? '⚠ obligatoire' : ''}
                       </p>
                       {tremies.length > 0 ? (
                         <select value={slot.tremie_eq_id ?? ''} onChange={e => patch(slot.equipement_id, { tremie_eq_id: e.target.value || null })}
@@ -335,11 +377,23 @@ export default function CreateInstallationPage() {
                           {tremies.map(t => <option key={t.equipement_id} value={t.equipement_id}>{t.eq.nom}</option>)}
                         </select>
                       ) : (
-                        <p style={{ margin: 0, fontSize: '0.8rem', color: '#f59e0b', fontWeight: 600 }}>
-                          Ajoute d'abord une trémie dans la liste.
-                        </p>
+                        <p style={{ margin: 0, fontSize: '0.78rem', color: '#f59e0b', fontWeight: 600 }}>Ajoute d'abord une trémie dans la liste.</p>
                       )}
                     </div>
+
+                    {/* Dépoussiéreur */}
+                    <div>
+                      <p style={{ margin: '0 0 5px', fontSize: '0.7rem', fontWeight: 700, color: '#0d9488', textTransform: 'uppercase', letterSpacing: '0.06em' }}>🌀 Dépoussiéreur</p>
+                      {depoussiéreurs.length > 0 ? (
+                        <select value={slot.depoussiéreur_eq_id ?? ''} onChange={e => patch(slot.equipement_id, { depoussiéreur_eq_id: e.target.value || null })} style={SEL}>
+                          <option value="">— non assigné —</option>
+                          {depoussiéreurs.map(d => <option key={d.equipement_id} value={d.equipement_id}>{d.eq.nom}</option>)}
+                        </select>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>Ajoute un dépoussiéreur dans la liste.</p>
+                      )}
+                    </div>
+
                   </div>
                 )}
 
@@ -442,22 +496,34 @@ export default function CreateInstallationPage() {
         </>
       )}
 
-      {/* ── Bouton Créer — fixe en bas ── */}
-      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: '#fff', borderTop: '1px solid #e2e8f0', boxShadow: '0 -4px 16px rgba(0,0,0,0.08)' }}>
-        <button onClick={creer} disabled={saving || !peutCreer}
-          style={{
-            width: '100%', padding: '14px', borderRadius: 12,
-            background: peutCreer ? '#3FA0D6' : '#e2e8f0',
-            color: peutCreer ? '#fff' : '#94a3b8',
-            border: 'none', fontWeight: 800, fontSize: '1rem', cursor: peutCreer ? 'pointer' : 'not-allowed',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52,
-            transition: 'background 0.2s',
-          }}>
-          {saving
-            ? <><Loader size={20} style={{ animation: 'spin 1s linear infinite' }} /> Création en cours…</>
-            : <><Check size={20} /> Créer l'installation</>
-          }
-        </button>
+      {/* ── Bouton Créer — fixe en bas, au-dessus de la bottom-nav (4.5rem = 72px) ── */}
+      <div style={{ position: 'fixed', bottom: '4.5rem', left: 0, right: 0, background: '#fff', borderTop: '1px solid #e2e8f0', boxShadow: '0 -4px 16px rgba(0,0,0,0.08)', zIndex: 110 }}>
+        {/* Raisons bloquantes */}
+        {!peutCreer && raisonsBloquees.length > 0 && (
+          <div style={{ padding: '8px 16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {raisonsBloquees.map(r => (
+              <span key={r} style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#fff7ed', border: '1px solid #fed7aa', color: '#c2410c', borderRadius: 6, padding: '3px 9px', fontSize: '0.7rem', fontWeight: 700 }}>
+                <AlertTriangle size={11} /> {r}
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ padding: '10px 16px 14px' }}>
+          <button onClick={creer} disabled={saving || !peutCreer}
+            style={{
+              width: '100%', padding: '14px', borderRadius: 12,
+              background: peutCreer ? '#3FA0D6' : '#e2e8f0',
+              color: peutCreer ? '#fff' : '#94a3b8',
+              border: 'none', fontWeight: 800, fontSize: '1rem', cursor: peutCreer ? 'pointer' : 'not-allowed',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52,
+              transition: 'background 0.2s',
+            }}>
+            {saving
+              ? <><Loader size={20} style={{ animation: 'spin 1s linear infinite' }} /> Création en cours…</>
+              : <><Check size={20} /> {peutCreer ? "Créer l'installation" : 'Complète les champs requis'}</>
+            }
+          </button>
+        </div>
       </div>
     </div>
   )

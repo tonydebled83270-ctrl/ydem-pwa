@@ -8,25 +8,14 @@ import {
   CheckSquare, Edit2, ChevronRight,
 } from 'lucide-react'
 
-/* ── IDs fixes templates Standard Ydem ── */
-const TPL = {
-  matin_std:     'cccccccc-0000-0000-0000-000000000001',
-  matin_confine: 'cccccccc-0000-0000-0000-000000000002',
-  installation:  'cccccccc-0000-0000-0000-000000000003',
-  protection:    'cccccccc-0000-0000-0000-000000000004',
-  sablage:       'cccccccc-0000-0000-0000-000000000005',
-  rincage:       'cccccccc-0000-0000-0000-000000000006',
-  peinture:      'cccccccc-0000-0000-0000-000000000007',
-  repli:         'cccccccc-0000-0000-0000-000000000008',
-}
 
 const STANDARD_STEPS_CFG = [
-  { id: 'installation', label: 'Installation',           tplId: TPL.installation },
-  { id: 'protection',   label: 'Protection / Masquage',  tplId: TPL.protection   },
-  { id: 'sablage',      label: 'Sablage',                tplId: TPL.sablage      },
-  { id: 'rincage',      label: 'Rinçage / Re-sablage',   tplId: TPL.rincage      },
-  { id: 'peinture',     label: 'Peinture',               tplId: TPL.peinture     },
-  { id: 'repli',        label: 'Repli / Contrôle final', tplId: TPL.repli        },
+  { id: 'installation', label: 'Installation'          },
+  { id: 'protection',   label: 'Protection / Masquage' },
+  { id: 'sablage',      label: 'Sablage'               },
+  { id: 'rincage',      label: 'Rinçage / Re-sablage'  },
+  { id: 'peinture',     label: 'Peinture'              },
+  { id: 'repli',        label: 'Repli / Contrôle final'},
 ]
 
 function newId() { return `${Date.now()}_${Math.random().toString(36).slice(2, 6)}` }
@@ -60,13 +49,13 @@ function ChecklistEditorPage({ ctx }: { ctx: EditorCtx }) {
     async function load() {
       const collected: { label: string; bloquant: boolean }[] = []
 
-      /* 1. Templates Standard Ydem */
-      const tplIds = ctx.kind === 'matin'
-        ? [TPL.matin_std, TPL.matin_confine]
-        : [TPL.installation, TPL.protection, TPL.sablage, TPL.rincage, TPL.peinture, TPL.repli]
+      /* 1. Templates Standard Ydem — chargés par scope, pas par UUID */
+      const scopeFilter = ctx.kind === 'matin'
+        ? ['debut_journee', 'debut_journee_confine']
+        : ['operation']
 
       const { data: tpls } = await supabase
-        .from('checklist_templates').select('items').in('id', tplIds)
+        .from('checklist_templates').select('items').in('scope', scopeFilter)
       ;(tpls ?? []).forEach((t: any) =>
         (t.items as StepChecklistItem[] ?? []).forEach(i => {
           if (i.label?.trim()) collected.push({ label: i.label.trim(), bloquant: !!i.bloquant })
@@ -299,6 +288,11 @@ function ChecklistRow({
 /* ────────────────────────────────────────────────────────────────
    Vue Standard Ydem
 ──────────────────────────────────────────────────────────────── */
+/* Clé sémantique pour un template (indépendante de l'UUID) */
+function tplKey(scope: string, opType?: string | null) {
+  return `${scope}:${opType ?? 'null'}`
+}
+
 function StandardYdemView({
   onBack,
   onOpenEditor,
@@ -307,36 +301,40 @@ function StandardYdemView({
   onOpenEditor: (ctx: EditorCtx) => void
 }) {
   const { user } = useAuth()
-  const [tplItems, setTplItems] = useState<Record<string, StepChecklistItem[]>>({})
+  /* map sémantique → { id en base, items } */
+  const [tplData, setTplData] = useState<Record<string, { id: string; items: StepChecklistItem[] }>>({})
   const [loading,  setLoading]  = useState(true)
 
   useEffect(() => {
-    const ids = Object.values(TPL)
-    supabase.from('checklist_templates').select('id, items').in('id', ids)
+    supabase.from('checklist_templates').select('id, scope, operation_type, items')
       .then(({ data }) => {
-        const map: Record<string, StepChecklistItem[]> = {}
-        ;(data ?? []).forEach((r: any) => { map[r.id] = r.items ?? [] })
-        setTplItems(map)
+        const map: Record<string, { id: string; items: StepChecklistItem[] }> = {}
+        ;(data ?? []).forEach((r: any) => {
+          map[tplKey(r.scope, r.operation_type)] = { id: r.id, items: r.items ?? [] }
+        })
+        setTplData(map)
         setLoading(false)
       })
   }, [])
 
-  async function saveTpl(tplId: string, items: StepChecklistItem[]) {
+  async function saveTpl(key: string, items: StepChecklistItem[]) {
+    const entry = tplData[key]
+    if (!entry) throw new Error('Template introuvable')
     const { error } = await supabase
       .from('checklist_templates')
       .update({ items, defined_by: user?.id ?? null })
-      .eq('id', tplId)
+      .eq('id', entry.id)
     if (error) throw error
-    setTplItems(prev => ({ ...prev, [tplId]: items }))
+    setTplData(prev => ({ ...prev, [key]: { ...entry, items } }))
   }
 
-  function openTpl(tplId: string, title: string, kind: 'matin' | 'fin') {
+  function openTpl(key: string, title: string, kind: 'matin' | 'fin') {
     onOpenEditor({
       title,
       subtitle: 'Standard Ydem',
       kind,
-      initial: tplItems[tplId] ?? [],
-      save: items => saveTpl(tplId, items),
+      initial: tplData[key]?.items ?? [],
+      save: items => saveTpl(key, items),
       onBack,
     })
   }
@@ -367,15 +365,15 @@ function StandardYdemView({
         <ChecklistRow
           icon={<Sun size={14} color="#1e7aad" />}
           label="Standard"
-          count={(tplItems[TPL.matin_std] ?? []).length}
-          onEdit={() => openTpl(TPL.matin_std, '☀ Matin standard', 'matin')}
+          count={(tplData[tplKey('debut_journee')]?.items ?? []).length}
+          onEdit={() => openTpl(tplKey('debut_journee'), '☀ Matin standard', 'matin')}
         />
         <div style={{ height: '0.5px', background: 'var(--color-bordure)', margin: '0.1rem 0' }} />
         <ChecklistRow
           icon={<AlertOctagon size={14} color="#92400e" />}
           label="Espace confiné"
-          count={(tplItems[TPL.matin_confine] ?? []).length}
-          onEdit={() => openTpl(TPL.matin_confine, '⚠ Matin espace confiné', 'matin')}
+          count={(tplData[tplKey('debut_journee_confine')]?.items ?? []).length}
+          onEdit={() => openTpl(tplKey('debut_journee_confine'), '⚠ Matin espace confiné', 'matin')}
         />
       </div>
 
@@ -392,8 +390,8 @@ function StandardYdemView({
             <ChecklistRow
               icon={<CheckSquare size={14} color="#16a34a" />}
               label="Fin d'étape"
-              count={(tplItems[step.tplId] ?? []).length}
-              onEdit={() => openTpl(step.tplId, `✓ Fin d'étape — ${step.label}`, 'fin')}
+              count={(tplData[tplKey('operation', step.id)]?.items ?? []).length}
+              onEdit={() => openTpl(tplKey('operation', step.id), `✓ Fin d'étape — ${step.label}`, 'fin')}
             />
           </div>
         ))}
@@ -444,6 +442,9 @@ function CustomTypeView({
   }
   function updateStepLabel(i: number, label: string) {
     setSteps(p => p.map((s, j) => j === i ? { ...s, label } : s))
+  }
+  function updateStepType(i: number, type: string) {
+    setSteps(p => p.map((s, j) => j === i ? { ...s, type: type as any || undefined } : s))
   }
 
   async function saveStructure() {
@@ -573,13 +574,28 @@ function CustomTypeView({
               <span style={{ width: '22px', height: '22px', background: 'var(--color-fond)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-texte-doux)', flexShrink: 0 }}>
                 {i + 1}
               </span>
-              <input
-                className="input"
-                value={step.label}
-                onChange={e => updateStepLabel(i, e.target.value)}
-                placeholder="Nom de l'étape…"
-                style={{ flex: 1, fontWeight: 600, fontSize: '0.9rem', padding: '0.3rem 0.55rem' }}
-              />
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                <input
+                  className="input"
+                  value={step.label}
+                  onChange={e => updateStepLabel(i, e.target.value)}
+                  placeholder="Nom de l'étape…"
+                  style={{ fontWeight: 600, fontSize: '0.9rem', padding: '0.3rem 0.55rem' }}
+                />
+                <select
+                  value={step.type ?? ''}
+                  onChange={e => updateStepType(i, e.target.value)}
+                  style={{ fontSize: '0.75rem', padding: '0.25rem 0.45rem', borderRadius: '0.4rem', border: '1px solid var(--color-bordure)', background: 'var(--color-fond)', color: step.type ? 'var(--color-texte)' : 'var(--color-texte-doux)', cursor: 'pointer', fontFamily: 'inherit' }}
+                >
+                  <option value="">— Type de base (optionnel) —</option>
+                  <option value="installation">Installation</option>
+                  <option value="protection">Protection / Masquage</option>
+                  <option value="sablage">Sablage ★ photos obligatoires</option>
+                  <option value="rincage">Rinçage / Re-sablage</option>
+                  <option value="peinture">Peinture ★ photos + conditions météo</option>
+                  <option value="repli">Repli / Contrôle final ★ photos obligatoires</option>
+                </select>
+              </div>
               <div style={{ display: 'flex', gap: '0.2rem', flexShrink: 0 }}>
                 <button onClick={() => moveStep(i, -1)} disabled={i === 0} style={{ background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.35rem', padding: '0.2rem 0.3rem', cursor: 'pointer', color: 'var(--color-texte-doux)', display: 'flex' }}>
                   <ChevronUp size={13} />

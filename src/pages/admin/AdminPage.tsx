@@ -128,16 +128,9 @@ function UserCard({ u, onRefresh, showFlash }: {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: editPin ? '0.55rem' : 0 }}>
             <Shield size={14} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-texte-doux)', flex: 1 }}>PIN chef</span>
-            {u.pin ? (
-              <span style={{ fontFamily: 'monospace', fontSize: '1rem', fontWeight: 700, letterSpacing: '0.15em', color: 'var(--color-texte-doux)' }}>
-                ••••
-              </span>
-            ) : (
-              <span style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 600 }}>Non défini</span>
-            )}
             <button onClick={() => { setEditPin(v => !v); setNewPin('') }}
               style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', background: 'none', border: '1.5px solid var(--color-bordure)', borderRadius: '0.35rem', padding: '0.25rem 0.5rem', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-texte-doux)' }}>
-              <KeyRound size={12} /> {u.pin ? 'Changer' : 'Définir'}
+              <KeyRound size={12} /> Définir / Changer
             </button>
           </div>
 
@@ -175,7 +168,7 @@ export default function AdminPage() {
 
   async function load() {
     setLoading(true)
-    const { data } = await supabase.from('users').select('*').order('name')
+    const { data } = await supabase.from('users').select('id, name, initials, email, role, archived, ghost_worker, is_demo, current_worksite_id').order('name')
     setUsers((data ?? []) as User[])
     setLoading(false)
   }

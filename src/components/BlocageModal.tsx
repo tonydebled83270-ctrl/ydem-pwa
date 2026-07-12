@@ -90,7 +90,7 @@ export default function BlocageModal({ onClose }: Props) {
       void supabase.from('journal').insert({
         type: 'urgence', author: user.id, role: user.role, at: new Date().toISOString(),
         action: 'DANGER SÉCURITÉ signalé',
-        detail: { chantier: worksite.name, type: 'securite' },
+        detail: { chantier: worksite.name, worksite_id: worksite.id, type: 'securite' },
         reason: description.trim() || null,
       })
     } else {
@@ -107,7 +107,7 @@ export default function BlocageModal({ onClose }: Props) {
       void supabase.from('journal').insert({
         type: 'urgence', author: user.id, role: user.role, at: new Date().toISOString(),
         action: `Blocage — ${BLOCAGE_OPTIONS.find(o => o.value === blocageType)?.label ?? blocageType}`,
-        detail: { chantier: worksite.name, type: blocageType },
+        detail: { chantier: worksite.name, worksite_id: worksite.id, type: blocageType },
         reason: description.trim() || null,
       })
     }

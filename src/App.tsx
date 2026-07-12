@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 
 import LoginPage from '@/pages/LoginPage'
+import ResetPasswordPage from '@/pages/ResetPasswordPage'
 import logoYdem from '@/assets/logo-ydem.png'
 
 import OperatorLayout from '@/layouts/OperatorLayout'
@@ -26,6 +27,7 @@ import CreateInstallationPage  from '@/pages/installation/CreateInstallationPage
 import CompresseurPage         from '@/pages/installation/CompresseurPage'
 import DemarrageJourneePage    from '@/pages/installation/DemarrageJourneePage'
 import SuiviTerrainPage        from '@/pages/installation/SuiviTerrainPage'
+import EquipementDetailPage    from '@/pages/installation/EquipementDetailPage'
 
 import GestionLayout from '@/layouts/GestionLayout'
 import VueEnsemblePage from '@/pages/direction/VueEnsemblePage'
@@ -146,7 +148,8 @@ function AppRoutes() {
         <Route path="installation/creer"              element={<CreateInstallationPage />} />
         <Route path="installation/compresseur/:id"    element={<CompresseurPage />} />
         <Route path="installation/demarrage"          element={<DemarrageJourneePage />} />
-        <Route path="installation/terrain"            element={<SuiviTerrainPage />} />
+        <Route path="installation/terrain"             element={<SuiviTerrainPage />} />
+        <Route path="installation/equipement/:ieId"   element={<EquipementDetailPage />} />
       </Route>
 
       {/* Routes direction */}
@@ -201,6 +204,9 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+
+      {/* Reset mot de passe — accessible sans être connecté */}
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       {/* Route inconnue → accueil */}
       <Route path="*" element={<Navigate to="/" replace />} />

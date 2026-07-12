@@ -1,12 +1,12 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState, useEffect } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { useInstallation } from '@/hooks/useInstallation'
 import {
   AlertTriangle, Bell, RefreshCw, Plus, Play, Square,
   Clock, Droplets, Zap, Wifi, Loader, X, Check,
-  Fuel, Droplet, LogOut,
+  Fuel, Droplet, LogOut, Package, Wind, ChevronRight,
 } from 'lucide-react'
 
 /* ═══════════════════════════ TYPES ═══════════════════════════ */
@@ -43,8 +43,37 @@ function fmtH(h: number): string {
 /* ═══════════════════════ COMPOSANTS ═══════════════════════════ */
 function Bar({ pct, color }: { pct: number; color: string }) {
   return (
-    <div style={{ height: 7, background: '#e2e8f0', borderRadius: 999, overflow: 'hidden' }}>
+    <div style={{ height: 11, background: '#e2e8f0', borderRadius: 999, overflow: 'hidden' }}>
       <div style={{ height: '100%', width: `${Math.min(100, Math.max(0, pct))}%`, background: color, borderRadius: 999, transition: 'width 1s ease' }} />
+    </div>
+  )
+}
+
+function CircleGauge({ pct, color, sub, compact = false }: { pct: number; color: string; sub: string; compact?: boolean }) {
+  const size = compact ? 66 : 84
+  const r    = compact ? 25 : 32
+  const sw   = compact ? 9  : 11
+  const cx   = size / 2, cy = size / 2
+  const circ = 2 * Math.PI * r
+  const offset = circ * (1 - Math.min(100, Math.max(0, pct)) / 100)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+      <div style={{ position: 'relative', width: size, height: size }}>
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: 'rotate(-90deg)' }}>
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#e2e8f0" strokeWidth={sw} />
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={sw}
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={offset}
+            style={{ transition: 'stroke-dashoffset 1.2s ease' }}
+          />
+        </svg>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+          <span style={{ fontSize: compact ? '1rem' : '1.25rem', fontWeight: 900, color, lineHeight: 1 }}>{pct}</span>
+          <span style={{ fontSize: compact ? '0.55rem' : '0.62rem', fontWeight: 800, color: '#94a3b8', lineHeight: 1.2 }}>%</span>
+        </div>
+      </div>
+      <span style={{ fontSize: compact ? '0.58rem' : '0.65rem', color: '#64748b', fontWeight: 600, textAlign: 'center', lineHeight: 1.3 }}>{sub}</span>
     </div>
   )
 }
@@ -79,73 +108,113 @@ function ActionBtn({ onClick, color, icon: Icon, label }: {
   )
 }
 
+/* ── Ligne référence équipement dans la carte sableuse ── */
+function RefRow({ ieId, label, pct, color, badge, Icon, isHighlighted, onToggle, onNavigate }: {
+  ieId: string; label: string; pct: number; color: string
+  badge: number; Icon: React.ElementType; isHighlighted: boolean
+  onToggle: (id: string) => void; onNavigate?: () => void
+}) {
+  return (
+    <div style={{ display: 'flex', borderBottom: '1px solid #f1f5f9', borderLeft: `3px solid ${color}` }}>
+      <button
+        onClick={() => onToggle(ieId)}
+        style={{
+          flex: 1, display: 'flex', alignItems: 'center', gap: 8,
+          padding: '8px 10px',
+          background: isHighlighted ? `${color}18` : '#fff',
+          border: 'none', cursor: badge > 1 ? 'pointer' : 'default',
+          textAlign: 'left', transition: 'background 0.15s', minWidth: 0,
+        }}
+      >
+        <Icon size={12} color={color} style={{ flexShrink: 0 }} />
+        <span style={{ flex: 1, fontSize: '0.7rem', fontWeight: 700, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+        {badge > 1 && (
+          <span style={{ fontSize: '0.58rem', fontWeight: 800, color: '#64748b', background: '#e2e8f0', borderRadius: 99, padding: '1px 7px', flexShrink: 0 }}>×{badge}</span>
+        )}
+        <span style={{ fontSize: '0.72rem', fontWeight: 900, color, flexShrink: 0, minWidth: 28, textAlign: 'right' }}>{pct}%</span>
+      </button>
+      {onNavigate && (
+        <button onClick={onNavigate} style={{ padding: '0 9px', background: '#f8fafc', border: 'none', borderLeft: '1px solid #f1f5f9', cursor: 'pointer', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+          <ChevronRight size={11} color="#cbd5e1" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 /* ── Panel stats droite ── */
 function StatsPanel({ nbActive, total, alertesCount, navigate, isDemo, debitTotal, gnrPct, sessionH, onCloture, anyActive }: {
   nbActive: number; total: number; alertesCount: number; navigate: (p: string) => void
   isDemo: boolean; debitTotal: number; gnrPct: number; sessionH: number
   onCloture: () => void; anyActive: boolean
 }) {
+  const sep: React.CSSProperties = { width: 1, alignSelf: 'stretch', background: '#f1f5f9', flexShrink: 0 }
+  const cell: React.CSSProperties = { padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 8 }
   return (
-    <aside className="install-aside" style={{ width: 196, flexShrink: 0, background: '#f8fafc', borderLeft: '1px solid #e2e8f0', padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 10, position: 'sticky', top: 0, alignSelf: 'flex-start', maxHeight: 'calc(100svh - 130px)', overflowY: 'auto' }}>
-      <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 14px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
-        <p style={{ margin: '0 0 4px', fontSize: '0.61rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>Sableuses actives</p>
-        <p style={{ margin: 0, fontSize: '2.6rem', fontWeight: 900, lineHeight: 1, color: nbActive > 0 ? '#3FA0D6' : '#cbd5e1' }}>
-          {nbActive}<span style={{ fontSize: '1.1rem', color: '#cbd5e1', fontWeight: 400 }}>/{total}</span>
-        </p>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 7 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: nbActive > 0 ? '#16a34a' : '#cbd5e1', boxShadow: nbActive > 0 ? '0 0 0 3px rgba(22,163,74,0.2)' : 'none' }} />
-          <span style={{ fontSize: '0.7rem', color: nbActive > 0 ? '#16a34a' : '#94a3b8', fontWeight: 600 }}>
-            {nbActive > 0 ? 'En fonctionnement' : 'Toutes arrêtées'}
-          </span>
+    <div style={{ display: 'flex', alignItems: 'stretch', background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 12, marginBottom: 12, overflow: 'hidden', boxShadow: '0 1px 6px rgba(0,0,0,0.06)', flexWrap: 'wrap' }}>
+
+      {/* Sableuses actives */}
+      <div style={{ ...cell, gap: 10 }}>
+        <div style={{ width: 10, height: 10, borderRadius: '50%', background: nbActive > 0 ? '#16a34a' : '#cbd5e1', boxShadow: nbActive > 0 ? '0 0 0 3px rgba(22,163,74,0.2)' : 'none', flexShrink: 0 }} />
+        <div>
+          <p style={{ margin: 0, fontSize: '0.57rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 700 }}>Sableuses</p>
+          <p style={{ margin: 0, fontWeight: 900, fontSize: '1.1rem', color: nbActive > 0 ? '#0f172a' : '#cbd5e1', lineHeight: 1 }}>
+            {nbActive}<span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 400 }}>/{total}</span>
+          </p>
         </div>
       </div>
 
-      {alertesCount > 0 && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: '12px 14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3 }}>
-            <AlertTriangle size={13} color="#ef4444" />
-            <p style={{ margin: 0, fontSize: '0.61rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>Alertes actives</p>
+      {alertesCount > 0 && <><div style={sep} />
+        <div style={{ ...cell, background: '#fef2f2' }}>
+          <AlertTriangle size={14} color="#ef4444" />
+          <div>
+            <p style={{ margin: 0, fontSize: '0.57rem', color: '#ef4444', textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 700 }}>Alertes</p>
+            <p style={{ margin: 0, fontWeight: 900, fontSize: '1.1rem', color: '#ef4444', lineHeight: 1 }}>{alertesCount}</p>
           </div>
-          <p style={{ margin: 0, fontSize: '2rem', fontWeight: 900, color: '#ef4444', lineHeight: 1 }}>{alertesCount}</p>
         </div>
-      )}
+      </>}
 
-      <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '12px 14px' }}>
-        <p style={{ margin: '0 0 10px', fontSize: '0.61rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>Session en cours</p>
-        {[
-          { Icon: Droplets, label: 'Débit total',  value: debitTotal > 0 ? `${debitTotal} kg/h` : '—' },
-          { Icon: Clock,    label: 'Durée session', value: sessionH > 0 ? fmtH(sessionH) : '—' },
-          { Icon: Zap,      label: 'GNR restant',   value: `${gnrPct} %` },
-        ].map(({ Icon, label, value }) => (
-          <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8 }}>
-            <div style={{ width: 24, height: 24, borderRadius: 6, background: '#f0f9ff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      <div style={sep} />
+      {([
+        { Icon: Droplets, label: 'Débit',    value: debitTotal > 0 ? `${debitTotal} kg/h` : '—' },
+        { Icon: Clock,    label: 'Session',  value: sessionH > 0 ? fmtH(sessionH) : '—' },
+        { Icon: Zap,      label: 'GNR',      value: `${gnrPct}%` },
+      ] as const).map(({ Icon, label, value }, i) => (
+        <React.Fragment key={label}>
+          {i > 0 && <div style={sep} />}
+          <div style={cell}>
+            <div style={{ width: 26, height: 26, borderRadius: 7, background: '#f0f9ff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <Icon size={12} color="#3FA0D6" />
             </div>
             <div>
-              <p style={{ margin: 0, fontSize: '0.6rem', color: '#94a3b8' }}>{label}</p>
-              <p style={{ margin: 0, fontSize: '0.77rem', fontWeight: 700, color: '#0f172a' }}>{value}</p>
+              <p style={{ margin: 0, fontSize: '0.57rem', color: '#94a3b8' }}>{label}</p>
+              <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 700, color: '#0f172a' }}>{value}</p>
             </div>
           </div>
-        ))}
-      </div>
+        </React.Fragment>
+      ))}
 
-      {!isDemo && anyActive && (
-        <button onClick={onCloture} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, background: '#fff', color: '#ef4444', border: '1.5px solid #fca5a5', borderRadius: 10, padding: '10px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}>
-          <LogOut size={13} /> Clôturer la journée
-        </button>
-      )}
+      <div style={{ flex: 1 }} />
 
-      {isDemo && (
-        <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '10px 12px' }}>
-          <p style={{ margin: '0 0 4px', fontSize: '0.65rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Mode démo</p>
-          <p style={{ margin: 0, fontSize: '0.68rem', color: '#ea580c', lineHeight: 1.4 }}>Données simulées. Créez une installation pour activer le suivi réel.</p>
+      {isDemo && <><div style={sep} />
+        <div style={{ ...cell, background: '#fff7ed' }}>
+          <span style={{ fontSize: '0.63rem', fontWeight: 800, color: '#c2410c', background: '#ffedd5', borderRadius: 5, padding: '2px 7px', border: '1px solid #fed7aa' }}>DÉMO</span>
+          <span style={{ fontSize: '0.67rem', color: '#ea580c' }}>Données simulées</span>
         </div>
-      )}
+      </>}
 
-      <button onClick={() => navigate('/chef/installation/creer')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, background: '#3FA0D6', color: '#fff', border: 'none', borderRadius: 10, padding: '11px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
-        <Plus size={13} /> {isDemo ? 'Créer installation' : 'Nouvelle install.'}
+      {!isDemo && anyActive && <><div style={sep} />
+        <button onClick={onCloture} style={{ ...cell, background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontSize: '0.72rem', fontWeight: 700, gap: 5 }}>
+          <LogOut size={12} /> Clôturer
+        </button>
+      </>}
+
+      <div style={sep} />
+      <button onClick={() => navigate('/chef/installation/creer')}
+        style={{ padding: '8px 16px', background: '#3FA0D6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.75rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
+        <Plus size={12} /> {isDemo ? 'Créer installation' : 'Nouvelle install.'}
       </button>
-    </aside>
+    </div>
   )
 }
 
@@ -243,11 +312,56 @@ function Modal({ modal, onClose, onSubmit, saving, val, setVal, note, setNote, a
   )
 }
 
+/* ── Diagnostic temporaire : vérifie ce qui existe en base ── */
+function DiagInstallation({ worksiteId, onFound }: { worksiteId: string | null; onFound: (id: string) => void }) {
+  const [lines, setLines] = useState<string[]>(['...'])
+  useEffect(() => {
+    const out: string[] = []
+    if (!worksiteId) { setLines(['worksiteId manquant']); return }
+    out.push(`Cherche chantier_id = ${worksiteId.slice(0, 12)}…`)
+    setLines([...out])
+
+    supabase.from('installations').select('id, nom, statut, chantier_id').eq('chantier_id', worksiteId)
+      .then(async ({ data, error }) => {
+        if (error) { out.push(`ERREUR SUPABASE: ${error.message} (${error.code})`); setLines([...out]); return }
+        if (!data || data.length === 0) {
+          out.push('Pas d\'installation pour ce chantier_id.')
+          const { data: all } = await supabase.from('installations').select('id, nom, statut, chantier_id').eq('statut', 'actif').limit(5)
+          if (!all || all.length === 0) out.push('Aucune installation "actif" en base.')
+          else out.push(`Installations actives en base : ${all.map(i => `"${i.nom}"`).join(', ')}`)
+          setLines([...out]); return
+        }
+        const actives = data.filter(i => i.statut === 'actif')
+        if (actives.length > 0) {
+          out.push(`TROUVE: "${actives[0].nom}" — statut=${actives[0].statut}`)
+          setLines([...out])
+          onFound(actives[0].id)
+        } else {
+          out.push(`Installation trouvée mais statut="${data[0].statut}" (besoin "actif")`)
+          setLines([...out])
+        }
+      })
+  }, [worksiteId])
+  return (
+    <div style={{ background: 'rgba(0,0,0,0.3)', borderRadius: 6, padding: '8px 10px' }}>
+      {lines.map((l, i) => (
+        <p key={i} style={{ margin: i === 0 ? 0 : '2px 0 0', fontSize: '0.68rem', color: l.startsWith('TROUVE') ? '#86efac' : l.startsWith('ERREUR') ? '#fca5a5' : '#bfdbfe', fontFamily: 'monospace' }}>{l}</p>
+      ))}
+    </div>
+  )
+}
+
 /* ══════════════════════════ PAGE PRINCIPALE ══════════════════════════ */
 export default function VueInstallationPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [worksiteId, setWorksiteId] = useState<string | null>(null)
+  const [searchParams] = useSearchParams()
+
+  /* wsid et inst dans l'URL = priorité absolue (viennent de la création) */
+  const urlWsId  = searchParams.get('wsid')
+  const urlInstId = searchParams.get('inst')
+
+  const [worksiteId, setWorksiteId] = useState<string | null>(urlWsId ?? localStorage.getItem('ydem_active_worksite'))
   const [siteName,   setSiteName]   = useState('Chantier Naval')
   const [now, setNow] = useState(new Date())
 
@@ -259,6 +373,12 @@ export default function VueInstallationPage() {
   const [saving,       setSaving]       = useState(false)
   const [toast,        setToast]        = useState<{ msg: string; ok: boolean } | null>(null)
   const [journeeActive, setJourneeActive] = useState(false)
+  const [demoOverride, setDemoOverride] = useState<boolean | null>(null)
+  const [highlightedIeId, setHighlightedIeId] = useState<string | null>(null)
+
+  function toggleHighlight(id: string) {
+    setHighlightedIeId(prev => prev === id ? null : id)
+  }
 
   function showToast(msg: string, ok = true) {
     setToast({ msg, ok })
@@ -271,19 +391,41 @@ export default function VueInstallationPage() {
   }, [])
 
   useEffect(() => {
-    if (!user?.id) return
-    supabase.from('users').select('current_worksite_id').eq('id', user.id).maybeSingle()
-      .then(({ data }) => {
-        if (data?.current_worksite_id) {
-          setWorksiteId(data.current_worksite_id)
-          supabase.from('worksites').select('name').eq('id', data.current_worksite_id).maybeSingle()
-            .then(({ data: ws }) => { if (ws?.name) setSiteName(ws.name) })
-        }
-      })
-  }, [user?.id])
+    async function resolveWorksite() {
+      /* Priorité 1 : URL param (vient de la création) */
+      /* Priorité 2 : localStorage */
+      /* Priorité 3 : profil Supabase */
+      /* Priorité 4 : chercher n'importe quelle installation active */
+      let wsId = urlWsId ?? localStorage.getItem('ydem_active_worksite')
 
-  const inst = useInstallation(worksiteId)
-  const isDemo = !inst.installation && !inst.loading
+      if (!wsId && user?.id) {
+        const { data: profile } = await supabase
+          .from('users').select('current_worksite_id').eq('id', user.id).maybeSingle()
+        wsId = profile?.current_worksite_id ?? null
+      }
+
+      if (!wsId) {
+        const { data: inst } = await supabase
+          .from('installations').select('chantier_id').eq('statut', 'actif')
+          .order('created_at', { ascending: false }).limit(1).maybeSingle()
+        wsId = inst?.chantier_id ?? null
+      }
+
+      if (wsId) {
+        if (wsId !== worksiteId) setWorksiteId(wsId)
+        localStorage.setItem('ydem_active_worksite', wsId)
+        const { data: ws } = await supabase.from('worksites').select('name').eq('id', wsId).maybeSingle()
+        if (ws?.name) setSiteName(ws.name)
+      }
+    }
+
+    resolveWorksite()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, urlWsId])
+
+  const inst = useInstallation(worksiteId, urlInstId)
+  const autoDemo = !inst.installation && !inst.loading
+  const isDemo = demoOverride !== null ? demoOverride : autoDemo
 
   /* Vérifier si une journée est en cours aujourd'hui */
   useEffect(() => {
@@ -306,7 +448,16 @@ export default function VueInstallationPage() {
   /* ══════════════════════════════════════
      DONNÉES AFFICHÉES
   ══════════════════════════════════════ */
-  type SableuseRow = { id: string; ieId: string; nom: string; status: SbStatus; debit: number|null; chaine: string|null; todayH: number }
+  const cmpIE = inst.compresseurs[0]
+  const depIE = inst.depoussiéreurs[0]
+
+  type SableuseRow = {
+    id: string; ieId: string; nom: string; status: SbStatus
+    debit: number|null; chaine: string|null; todayH: number
+    tremieId: string | null
+    cmpIeId: string | null
+    depIeId: string | null
+  }
 
   const sableuses: SableuseRow[] = isDemo
     ? DEMO_SABLEUSES.map((d, i) => ({
@@ -316,6 +467,9 @@ export default function VueInstallationPage() {
         debit: demoStatus[d.id] ? d.debit : null,
         chaine: demoStatus[d.id] ? `Chaîne ${i + 1}` : null,
         todayH: demoStatus[d.id] && demoStartTimes[d.id] ? (Date.now() - demoStartTimes[d.id]) / 3_600_000 : 0,
+        tremieId: i < 2 ? 't1' : 't2',
+        cmpIeId: 'demo-cmp',
+        depIeId: 'demo-dep',
       }))
     : inst.sableuses.map((ie, i) => ({
         id: ie.id, ieId: ie.id,
@@ -324,6 +478,9 @@ export default function VueInstallationPage() {
         debit: inst.isActive(ie.id) ? (ie.equipements?.debit_abrasif_kg_h ?? null) : null,
         chaine: `Chaîne ${String.fromCharCode(65 + i)}`,
         todayH: inst.sableuseDureeTodayH(ie.id),
+        tremieId: ie.tremie_ie_id,
+        cmpIeId: ie.compresseur_ie_id,
+        depIeId: ie.depoussiéreur_ie_id,
       }))
 
   const nbActive = sableuses.filter(s => s.status === 'running').length
@@ -359,7 +516,6 @@ export default function VueInstallationPage() {
   })
 
   /* Compresseur */
-  const cmpIE = inst.compresseurs[0]
   const gnrInitL = cmpIE?.niveau_gnr_depart ?? DEMO_GNR_INIT
   const gnrRestL = isDemo ? (() => {
     const elapsedH = demoStartTimes.d1 ? (Date.now() - demoStartTimes.d1) / 3_600_000 : 0
@@ -373,7 +529,6 @@ export default function VueInstallationPage() {
   const compresseurNom = cmpIE?.equipements?.nom ?? 'Compresseur 12/235'
 
   /* Dépoussiéreur */
-  const depIE = inst.depoussiéreurs[0]
   const bucketKg = depIE?.equipements?.volume_seau ?? 150
   const abrasifConsumedKg = isDemo
     ? DEMO_SABLEUSES.reduce((s, d) => demoStartTimes[d.id] && demoStatus[d.id] && d.debit ? s + (Date.now() - demoStartTimes[d.id]) / 3_600_000 * d.debit : s, 0)
@@ -382,6 +537,15 @@ export default function VueInstallationPage() {
   const depNom = depIE?.equipements?.nom ?? 'Dépoussiéreur 22 KW'
 
   const debitTotal = sableuses.filter(s => s.status === 'running').reduce((s, sb) => s + (sb.debit ?? 180), 0)
+
+  const sharingCounts = new Map<string, number>()
+  for (const sb of sableuses) {
+    for (const ieId of [sb.tremieId, sb.cmpIeId, sb.depIeId]) {
+      if (ieId) sharingCounts.set(ieId, (sharingCounts.get(ieId) ?? 0) + 1)
+    }
+  }
+  const tremieMap = Object.fromEntries(tremies.map(t => [t.id, t]))
+
   const sessionH = isDemo
     ? (demoStartTimes.d1 ? (Date.now() - demoStartTimes.d1) / 3_600_000 : 0)
     : inst.sableuses.reduce((max, sb) => Math.max(max, inst.sableuseDureeH(sb.id)), 0)
@@ -468,6 +632,23 @@ export default function VueInstallationPage() {
             <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>{time}</span>
             <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#16a34a' }} />
           </div>
+          {/* Bouton démo / réel — visible tant qu'on n'a pas supprimé le diagnostic */}
+          {(inst.installation || autoDemo) && (
+            <button
+              onClick={() => setDemoOverride(prev => prev === null ? !autoDemo : !prev)}
+              title={isDemo ? 'Passer en données réelles' : 'Passer en démo'}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 5,
+                background: isDemo ? '#fff7ed' : '#f0fdf4',
+                border: `1.5px solid ${isDemo ? '#fed7aa' : '#bbf7d0'}`,
+                color: isDemo ? '#c2410c' : '#15803d',
+                borderRadius: 8, padding: '5px 10px',
+                fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
+              }}
+            >
+              {isDemo ? '🟠 DÉMO' : '🟢 RÉEL'}
+            </button>
+          )}
           <button title="Actualiser" onClick={() => inst.refresh()} style={{ background: 'none', border: 'none', cursor: 'pointer', lineHeight: 0, padding: 4 }}>
             <RefreshCw size={15} color="#94a3b8" />
           </button>
@@ -514,210 +695,253 @@ export default function VueInstallationPage() {
           </div>
         )}
 
-        <div className="install-main-row" style={{ display: 'flex', alignItems: 'flex-start' }}>
-
-          {/* ═════════════ CONTENU PRINCIPAL ═════════════ */}
-          <div style={{ flex: 1, padding: '18px 16px 36px', minWidth: 0 }}>
-
-            {alerts.length > 0 && (
-              <div id="install-alerts" style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {alerts.map(a => (
-                  <div key={a.id} style={{ background: a.level === 'danger' ? '#fef2f2' : '#fffbeb', border: `1px solid ${a.level === 'danger' ? '#fca5a5' : '#fde68a'}`, borderRadius: 10, padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <AlertTriangle size={14} color={a.level === 'danger' ? '#ef4444' : '#d97706'} />
-                    <span style={{ fontSize: '0.76rem', fontWeight: 600, color: a.level === 'danger' ? '#dc2626' : '#b45309' }}>{a.msg}</span>
-                  </div>
-                ))}
+        {/* ══ BANNIÈRE DÉMO — bien visible ══ */}
+        {isDemo && (
+          <div style={{ background: 'linear-gradient(135deg, #1e40af 0%, #3FA0D6 100%)', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <div style={{ flex: 1 }}>
+                <p style={{ margin: '0 0 4px', fontWeight: 900, fontSize: '1rem', color: '#fff' }}>Aucune installation active</p>
+                <p style={{ margin: 0, fontSize: '0.78rem', color: '#bfdbfe' }}>Chantier cherché : <strong style={{ color: '#fff' }}>{worksiteId ?? 'non défini'}</strong></p>
               </div>
-            )}
-
-            {/* ══ CONTENEUR + TRÉMIES ══ */}
-            <SectionTitle>Conteneur & Trémies</SectionTitle>
-            <div className="install-tremies-row" style={{ display: 'flex', gap: 12, marginBottom: 18, alignItems: 'stretch' }}>
-
-              {/* Trémie 1 */}
-              {tremies[0] && (
-                <div style={{ width: 158, flexShrink: 0, background: '#fff', borderRadius: 14, border: `1.5px solid ${tremies[0].pct < 25 ? '#fca5a5' : '#e2e8f0'}`, boxShadow: '0 2px 8px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
-                  <div style={{ height: 150, background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid #f1f5f9' }}>
-                    <img src="/images/installation/tremie-inox.png" alt="Trémie inox" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: 8 }} />
-                  </div>
-                  <div style={{ padding: '12px 14px' }}>
-                    <p style={{ margin: '0 0 4px', fontSize: '0.68rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.07em' }}>{tremies[0].nom}</p>
-                    <p style={{ margin: '0 0 6px', fontSize: '2.4rem', fontWeight: 900, color: levelColor(tremies[0].pct), lineHeight: 1 }}>
-                      {tremies[0].pct}<span style={{ fontSize: '1rem', fontWeight: 600, color: '#94a3b8' }}> %</span>
-                    </p>
-                    <Bar pct={tremies[0].pct} color={levelColor(tremies[0].pct)} />
-                    <p style={{ margin: '5px 0 6px', fontSize: '0.72rem', color: '#64748b' }}>
-                      <span style={{ fontWeight: 700, color: '#0f172a' }}>{tremies[0].tonnes.toFixed(2)} t</span> restantes
-                    </p>
-                    <span style={{ fontSize: '0.68rem', color: '#3FA0D6', fontWeight: 700 }}>{tremies[0].abrasif}</span>
-                    <div style={{ marginTop: 8 }}>
-                      <ActionBtn onClick={() => openModal({ kind: 'recharge', ieId: tremies[0].ieId, nom: tremies[0].nom })} color="#16a34a" icon={Droplet} label="Recharge abrasif" />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Conteneur */}
-              <div style={{ flex: 1, background: '#fff', borderRadius: 14, border: '1.5px solid #e2e8f0', boxShadow: '0 2px 12px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                <div style={{ height: 240, background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid #f1f5f9' }}>
-                  <img src="/images/installation/conteneur-tremies.png" alt="Conteneur Ydem 10 pieds" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '10px 20px' }} />
-                </div>
-                <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div>
-                    <p style={{ margin: 0, fontWeight: 800, fontSize: '0.88rem', color: '#0f172a' }}>Conteneur Ydem 10 pieds</p>
-                    <p style={{ margin: '2px 0 0', fontSize: '0.7rem', color: '#94a3b8' }}>2 trémies inox · {sableuses.length} sableuses Clemco 200 L</p>
-                  </div>
-                  <Badge status={nbActive > 0 ? 'running' : 'stopped'} />
-                </div>
-              </div>
-
-              {/* Trémie 2 */}
-              {tremies[1] && (
-                <div style={{ width: 158, flexShrink: 0, background: '#fff', borderRadius: 14, border: `1.5px solid ${tremies[1].pct < 25 ? '#fca5a5' : '#e2e8f0'}`, boxShadow: '0 2px 8px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
-                  <div style={{ height: 150, background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid #f1f5f9' }}>
-                    <img src="/images/installation/tremie-inox.png" alt="Trémie inox" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: 8 }} />
-                  </div>
-                  <div style={{ padding: '12px 14px' }}>
-                    <p style={{ margin: '0 0 4px', fontSize: '0.68rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.07em' }}>{tremies[1].nom}</p>
-                    <p style={{ margin: '0 0 6px', fontSize: '2.4rem', fontWeight: 900, color: levelColor(tremies[1].pct), lineHeight: 1 }}>
-                      {tremies[1].pct}<span style={{ fontSize: '1rem', fontWeight: 600, color: '#94a3b8' }}> %</span>
-                    </p>
-                    <Bar pct={tremies[1].pct} color={levelColor(tremies[1].pct)} />
-                    <p style={{ margin: '5px 0 6px', fontSize: '0.72rem', color: '#64748b' }}>
-                      <span style={{ fontWeight: 700, color: '#0f172a' }}>{tremies[1].tonnes.toFixed(2)} t</span> restantes
-                    </p>
-                    <span style={{ fontSize: '0.68rem', color: '#3FA0D6', fontWeight: 700 }}>{tremies[1].abrasif}</span>
-                    <div style={{ marginTop: 8 }}>
-                      <ActionBtn onClick={() => openModal({ kind: 'recharge', ieId: tremies[1].ieId, nom: tremies[1].nom })} color="#16a34a" icon={Droplet} label="Recharge abrasif" />
-                    </div>
-                  </div>
-                </div>
-              )}
+              <button onClick={() => navigate('/chef/installation/creer')}
+                style={{ flexShrink: 0, background: '#fff', color: '#1e40af', border: 'none', borderRadius: 10, padding: '12px 20px', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7, boxShadow: '0 4px 14px rgba(0,0,0,0.2)', whiteSpace: 'nowrap' }}>
+                <Plus size={16} /> Créer l'installation
+              </button>
             </div>
+            {/* Diagnostic direct */}
+            <DiagInstallation worksiteId={worksiteId} onFound={id => { void id; inst.refresh() }} />
+          </div>
+        )}
 
-            {/* ══ SABLEUSES ══ */}
-            <SectionTitle>Équipements de la chaîne</SectionTitle>
-            <div className="install-sableuses-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 18 }}>
-              {sableuses.map(sb => (
-                <div key={sb.id} style={{ background: '#fff', borderRadius: 14, overflow: 'hidden', border: `1.5px solid ${sb.status === 'running' ? '#bbf7d0' : '#e2e8f0'}`, boxShadow: sb.status === 'running' ? '0 2px 10px rgba(22,163,74,0.12)' : '0 2px 6px rgba(0,0,0,0.05)' }}>
-                  <div style={{ height: 160, background: sb.status === 'running' ? '#f0fdf4' : '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: `1px solid ${sb.status === 'running' ? '#dcfce7' : '#f1f5f9'}` }}>
-                    <img src="/images/installation/sableuse-clemco.png" alt="Sableuse Clemco" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '10px 14px', opacity: sb.status === 'stopped' ? 0.4 : 1, transition: 'opacity 0.3s' }} />
-                  </div>
-                  <div style={{ padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                      <p style={{ margin: 0, fontWeight: 800, fontSize: '0.85rem', color: '#0f172a' }}>{sb.nom}</p>
-                      <Badge status={sb.status} />
+        <div style={{ padding: '14px 16px 36px' }}>
+
+            <StatsPanel
+              nbActive={nbActive} total={sableuses.length}
+              alertesCount={alertesCount} navigate={navigate}
+              isDemo={isDemo} debitTotal={debitTotal}
+              gnrPct={gnrPct} sessionH={sessionH}
+              onCloture={() => openModal({ kind: 'stopper_tout' })}
+              anyActive={nbActive > 0}
+            />
+
+            {/* ══ SCHÉMA INSTALLATION ══ */}
+            {(() => {
+              /* Maps IE id → équipement pour lookup par sableuse */
+              const cmpMap = Object.fromEntries(inst.compresseurs.map(ie => [ie.id, ie]))
+              const depMap = Object.fromEntries(inst.depoussiéreurs.map(ie => [ie.id, ie]))
+
+              return (
+                <>
+                  {/* ══ 1. CONTENEUR PLEINE LARGEUR ══ */}
+                  <div style={{ background: '#fff', borderRadius: 16, border: '1.5px solid #e2e8f0', boxShadow: '0 2px 16px rgba(0,0,0,0.07)', overflow: 'hidden', display: 'flex', alignItems: 'stretch', marginBottom: 10 }}>
+                    <div style={{ flex: 1, padding: '20px 28px', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <img src="/images/installation/conteneur-tremies.png" alt="Conteneur de sablage"
+                        style={{ width: '100%', maxHeight: 220, objectFit: 'contain' }} />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginBottom: 8 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem' }}>
-                        <span style={{ color: '#94a3b8' }}>Débit</span>
-                        <span style={{ color: '#0f172a', fontWeight: 700 }}>{sb.debit != null ? `${sb.debit} kg/h` : '—'}</span>
+                    <div style={{ width: 200, flexShrink: 0, borderLeft: '1px solid #f1f5f9', padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 12, justifyContent: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Badge status={nbActive > 0 ? 'running' : 'stopped'} />
+                        <p style={{ margin: 0, fontWeight: 900, fontSize: '0.88rem', color: '#0f172a' }}>Conteneur 10 pieds</p>
                       </div>
-                      {sb.todayH > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem' }}>
-                          <span style={{ color: '#94a3b8' }}>Aujourd'hui</span>
-                          <span style={{ color: '#0f172a', fontWeight: 700 }}>{fmtH(sb.todayH)}</span>
+                      <p style={{ margin: 0, fontSize: '0.72rem', color: '#64748b', lineHeight: 1.4 }}>
+                        <span style={{ fontWeight: 900, fontSize: '1.4rem', color: nbActive > 0 ? '#16a34a' : '#94a3b8', lineHeight: 1 }}>{nbActive}</span>
+                        <span style={{ marginLeft: 4 }}>/{sableuses.length} en marche</span>
+                      </p>
+                      {alerts.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          {alerts.map(a => (
+                            <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 5, background: a.level === 'danger' ? '#fef2f2' : '#fffbeb', border: `1px solid ${a.level === 'danger' ? '#fca5a5' : '#fde68a'}`, borderRadius: 7, padding: '6px 9px' }}>
+                              <AlertTriangle size={11} color={a.level === 'danger' ? '#ef4444' : '#d97706'} />
+                              <span style={{ fontSize: '0.65rem', fontWeight: 600, color: a.level === 'danger' ? '#dc2626' : '#b45309' }}>{a.msg}</span>
+                            </div>
+                          ))}
                         </div>
                       )}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem' }}>
-                        <span style={{ color: '#94a3b8' }}>Chaîne</span>
-                        <span style={{ color: sb.chaine ? '#3FA0D6' : '#cbd5e1', fontWeight: 700 }}>{sb.chaine ?? '—'}</span>
+                    </div>
+                  </div>
+
+                  {/* ══ 2. SABLEUSES — lignes horizontales ══ */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {sableuses.map(sb => {
+                      const isRunning = sb.status === 'running'
+
+                      const sbCmp    = isDemo ? cmpIE : (sb.cmpIeId ? cmpMap[sb.cmpIeId] : null)
+                      const sbGnrPct = isDemo ? gnrPct : sbCmp ? Math.min(100, Math.round((inst.gnrLitresRestant(sbCmp.id) / (sbCmp.niveau_gnr_depart || 300)) * 100)) : 0
+                      const sbGnrC   = levelColor(sbGnrPct)
+                      const sbCmpNom = sbCmp?.equipements?.nom ?? 'Compresseur'
+                      const cmpImg   = (() => {
+                        const n = sbCmpNom.toLowerCase()
+                        if (n.includes('compair'))                        return '/images/installation/compresseur-compair.png'
+                        if (n.includes('10/105') || n.includes('10-105')) return '/images/installation/compresseur-10-105.png'
+                        return '/images/installation/compresseur-12-235.png'
+                      })()
+
+                      const sbDep    = isDemo ? depIE : (sb.depIeId ? depMap[sb.depIeId] : null)
+                      const sbDepPct = isDemo ? depFillPct : sbDep ? Math.min(100, Math.round((abrasifConsumedKg / (sbDep.equipements?.volume_seau ?? 150)) * 100)) : 0
+                      const sbDepC   = sbDepPct < 60 ? '#16a34a' : sbDepPct < 80 ? '#d97706' : '#dc2626'
+                      const sbDepNom = sbDep?.equipements?.nom ?? 'Dépoussiéreur'
+
+                      const sbTremie    = sb.tremieId ? (tremieMap[sb.tremieId] ?? null) : null
+                      const sbTremiePct = sbTremie?.pct ?? 0
+                      const sbTremieC   = sbTremiePct > 40 ? '#16a34a' : sbTremiePct > 20 ? '#d97706' : '#dc2626'
+                      const sbTremieNom = sbTremie?.nom ?? 'Trémie'
+
+                      const tremieBadge = sb.tremieId ? (sharingCounts.get(sb.tremieId) ?? 1) : 0
+                      const cmpBadge    = sb.cmpIeId  ? (sharingCounts.get(sb.cmpIeId)  ?? 1) : 0
+                      const depBadge    = sb.depIeId  ? (sharingCounts.get(sb.depIeId)  ?? 1) : 0
+
+                      const hasHighlight = !!highlightedIeId && (
+                        sb.tremieId === highlightedIeId ||
+                        sb.cmpIeId  === highlightedIeId ||
+                        sb.depIeId  === highlightedIeId
+                      )
+                      const dimmed = !!highlightedIeId && !hasHighlight
+
+                      const jauges = [
+                        { key: 'abrasif', label: 'Abrasif', img: '/images/installation/tremie-inox.png',       pct: sbTremiePct, color: sbTremieC, badge: tremieBadge, ieId: sb.tremieId, actionKind: 'recharge' as const, nom: sbTremieNom },
+                        { key: 'gnr',     label: 'GNR',     img: cmpImg,                                       pct: sbGnrPct,    color: sbGnrC,    badge: cmpBadge,    ieId: sb.cmpIeId,  actionKind: 'plein_gnr' as const, nom: sbCmpNom  },
+                        { key: 'seau',    label: 'Seau',    img: '/images/installation/depoussiereur-22kw.png', pct: sbDepPct,    color: sbDepC,    badge: depBadge,    ieId: sb.depIeId,  actionKind: null,                 nom: sbDepNom  },
+                      ]
+
+                      // SVG circular gauge helper
+                      const ArcGauge = ({ pct, color }: { pct: number; color: string }) => {
+                        const r = 26
+                        const circ = 2 * Math.PI * r
+                        const trackLen = circ * 0.75
+                        const fillLen = Math.min((pct / 100) * trackLen, trackLen)
+                        return (
+                          <svg width="64" height="56" viewBox="-32 -32 64 56" style={{ overflow: 'visible', flexShrink: 0 }}>
+                            <g transform="rotate(135)">
+                              <circle cx="0" cy="0" r={r} fill="none" stroke="#e2e8f0" strokeWidth="7"
+                                strokeDasharray={`${trackLen} ${circ - trackLen}`} strokeLinecap="round" />
+                              {fillLen > 0.5 && (
+                                <circle cx="0" cy="0" r={r} fill="none" stroke={color} strokeWidth="7"
+                                  strokeDasharray={`${fillLen} ${circ - fillLen}`} strokeLinecap="round"
+                                  style={{ transition: 'stroke-dasharray 0.8s ease' }} />
+                              )}
+                            </g>
+                            <text x="0" y="1" textAnchor="middle" dominantBaseline="middle"
+                              style={{ fontSize: 13, fontWeight: 900, fill: color }}>{pct}%</text>
+                          </svg>
+                        )
+                      }
+
+                      return (
+                        <div key={sb.id} style={{
+                          background: '#fff',
+                          borderRadius: 16,
+                          border: `1.5px solid ${hasHighlight ? '#3FA0D6' : isRunning ? '#86efac' : '#e2e8f0'}`,
+                          boxShadow: hasHighlight
+                            ? '0 0 0 3px rgba(63,160,214,0.2), 0 4px 20px rgba(63,160,214,0.14)'
+                            : isRunning ? '0 4px 20px rgba(22,163,74,0.12)' : '0 2px 10px rgba(0,0,0,0.06)',
+                          display: 'flex', alignItems: 'stretch',
+                          overflow: 'hidden',
+                          opacity: dimmed ? 0.28 : 1,
+                          transition: 'opacity 0.2s, box-shadow 0.2s, border-color 0.2s',
+                        }}>
+
+                          {/* ── Identité sableuse ── */}
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '16px 14px', background: isRunning ? 'linear-gradient(160deg,#f0fdf4,#dcfce7)' : '#f8fafc', width: 130, borderRight: '1px solid #f1f5f9', flexShrink: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, background: isRunning ? '#dcfce7' : '#f1f5f9', borderRadius: 99, padding: '4px 10px' }}>
+                              <div style={{ position: 'relative' }}>
+                                <div style={{ width: 7, height: 7, borderRadius: '50%', background: isRunning ? '#16a34a' : '#94a3b8' }} />
+                                {isRunning && <div style={{ position: 'absolute', inset: -2, borderRadius: '50%', border: '1.5px solid #86efac', animation: 'sbpulse 1.8s ease-in-out infinite' }} />}
+                              </div>
+                              <span style={{ fontSize: '0.58rem', fontWeight: 800, color: isRunning ? '#16a34a' : '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                {isRunning ? 'En marche' : 'Arrêtée'}
+                              </span>
+                            </div>
+                            <img src="/images/installation/sableuse-clemco.png" alt=""
+                              style={{ height: 62, objectFit: 'contain', opacity: isRunning ? 1 : 0.13, filter: isRunning ? 'drop-shadow(0 4px 12px rgba(22,163,74,0.3))' : 'none' }} />
+                            <p style={{ margin: 0, fontWeight: 900, fontSize: '0.82rem', color: '#0f172a', textAlign: 'center', lineHeight: 1.2 }}>{sb.nom}</p>
+                            {isRunning && (sb.debit || sb.todayH > 0.017) && (
+                              <p style={{ margin: 0, fontSize: '0.6rem', fontWeight: 700, color: '#16a34a', textAlign: 'center', lineHeight: 1.5 }}>
+                                {[sb.debit ? `${sb.debit} kg/h` : null, sb.todayH > 0.017 ? fmtH(sb.todayH) : null].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
+                          </div>
+
+                          {/* ── 3 colonnes équipements ── */}
+                          <div style={{ flex: 1, display: 'flex' }}>
+                            {jauges.map(({ key, label, img, pct, color, badge, ieId, actionKind, nom }) => {
+                              const isHL = !!ieId && highlightedIeId === ieId
+                              return (
+                                <div key={key} onClick={() => ieId && toggleHighlight(ieId)}
+                                  style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '14px 8px 12px', borderLeft: '1px solid #f1f5f9', background: isHL ? `${color}09` : 'transparent', cursor: 'pointer', transition: 'background 0.15s' }}>
+                                  <img src={img} alt="" style={{ height: 72, objectFit: 'contain', filter: 'drop-shadow(0 4px 14px rgba(0,0,0,0.22))' }} />
+                                  <ArcGauge pct={pct} color={color} />
+                                  <div style={{ textAlign: 'center' }}>
+                                    <p style={{ margin: 0, fontSize: '0.6rem', fontWeight: 900, color, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                      {label}{badge > 1 ? <span style={{ marginLeft: 3, fontWeight: 700, opacity: 0.7 }}>×{badge}</span> : null}
+                                    </p>
+                                  </div>
+                                  {!isDemo && actionKind && ieId && !ieId.startsWith('demo') ? (
+                                    <button onClick={e => { e.stopPropagation(); openModal({ kind: actionKind, ieId: ieId!, nom }) }}
+                                      style={{ padding: '5px 12px', borderRadius: 8, background: actionKind === 'recharge' ? '#f0fdf4' : '#f0f9ff', border: `1.5px solid ${actionKind === 'recharge' ? '#86efac' : '#bae6fd'}`, color: actionKind === 'recharge' ? '#16a34a' : '#0369a1', fontSize: '0.6rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                                      + {actionKind === 'recharge' ? 'Abrasif' : 'GNR'}
+                                    </button>
+                                  ) : <div style={{ height: 28 }} />}
+                                </div>
+                              )
+                            })}
+                          </div>
+
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* ══ 4. ÉQUIPEMENTS DE L'INSTALLATION ══ */}
+                  {!isDemo && [...inst.compresseurs, ...inst.tremies, ...inst.depoussiéreurs].length > 0 && (
+                    <div style={{ marginTop: 16 }}>
+                      <p style={{ margin: '0 0 8px', fontSize: '0.6rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.12em' }}>Équipements</p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {[...inst.compresseurs, ...inst.tremies, ...inst.depoussiéreurs].map(ie => {
+                          const etat    = inst.etatIE(ie)
+                          const etatPct = etat.valeur
+                          const etatC   = etat.niveau === 'danger' ? '#dc2626' : etat.niveau === 'warning' ? '#d97706' : '#16a34a'
+                          const ieNom   = ie.equipements?.nom ?? 'Équipement'
+                          const ieType  = ie.equipements?.type
+                          const badge   = inst.sharingMap.get(ie.id)?.length ?? 0
+                          const eqUrl   = `/chef/installation/equipement/${ie.id}?wsid=${worksiteId ?? ''}&inst=${urlInstId ?? ''}`
+                          const eqPhoto = (() => {
+                            const n = ieNom.toLowerCase()
+                            if (ieType === 'compresseur') {
+                              if (n.includes('compair'))                        return '/images/installation/compresseur-compair.png'
+                              if (n.includes('10/105') || n.includes('10-105')) return '/images/installation/compresseur-10-105.png'
+                              return '/images/installation/compresseur-12-235.png'
+                            }
+                            if (ieType === 'tremie')        return '/images/installation/tremie-inox.png'
+                            if (ieType === 'depoussiéreur') return '/images/installation/depoussiereur-22kw.png'
+                            return '/images/installation/compresseur-12-235.png'
+                          })()
+                          return (
+                            <button key={ie.id} onClick={() => navigate(eqUrl)}
+                              style={{ display: 'flex', alignItems: 'center', gap: 12, background: '#fff', border: `1.5px solid ${etatC}30`, borderLeft: `4px solid ${etatC}`, borderRadius: 12, padding: '10px 14px', cursor: 'pointer', textAlign: 'left', width: '100%', boxShadow: '0 1px 6px rgba(0,0,0,0.05)' }}>
+                              <img src={eqPhoto} alt="" style={{ height: 44, width: 44, objectFit: 'contain', flexShrink: 0, filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.12))' }} />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
+                                  <p style={{ margin: 0, fontWeight: 800, fontSize: '0.8rem', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{ieNom}</p>
+                                  {badge > 0 && <span style={{ fontSize: '0.58rem', fontWeight: 800, color: '#64748b', background: '#f1f5f9', borderRadius: 99, padding: '1px 7px', flexShrink: 0 }}>×{badge}</span>}
+                                </div>
+                                <div style={{ height: 5, background: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
+                                  <div style={{ height: '100%', width: `${Math.min(100, etatPct)}%`, background: etatC, borderRadius: 99, transition: 'width 0.6s' }} />
+                                </div>
+                                <p style={{ margin: '3px 0 0', fontSize: '0.62rem', fontWeight: 700, color: etatC }}>
+                                  {etatPct}%{etat.niveau !== 'ok' ? ` — ${etat.niveau === 'danger' ? 'ALERTE' : 'ATTENTION'}` : ''}
+                                </p>
+                              </div>
+                              <ChevronRight size={14} color="#cbd5e1" style={{ flexShrink: 0 }} />
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 5 }}>
-                      <button onClick={() => toggleSableuse(sb.id)} style={{ flex: 1, padding: '7px', borderRadius: 7, background: sb.status === 'running' ? '#fef2f2' : '#f0fdf4', color: sb.status === 'running' ? '#ef4444' : '#16a34a', border: `1.5px solid ${sb.status === 'running' ? '#fca5a5' : '#bbf7d0'}`, fontWeight: 800, fontSize: '0.7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                        {sb.status === 'running' ? <><Square size={9} fill="currentColor" /> STOP</> : <><Play size={9} fill="currentColor" /> START</>}
-                      </button>
-                      <button onClick={() => openModal({ kind: 'anomalie', ieId: sb.ieId, nom: sb.nom })} title="Déclarer anomalie" style={{ padding: '7px 8px', background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: 7, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <AlertTriangle size={11} color="#d97706" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                  )}
+                </>
+              )
+            })()}
 
-            {/* ══ SUPPORT ══ */}
-            <SectionTitle>Support — Alimentation & Filtration</SectionTitle>
-            <div className="install-support-row" style={{ display: 'flex', gap: 12, marginBottom: 18 }}>
-
-              {/* Compresseur */}
-              <div style={{ flex: 1, background: '#fff', borderRadius: 14, overflow: 'hidden', border: '1.5px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
-                <div style={{ height: 190, background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid #f1f5f9' }}>
-                  <img src="/images/installation/compresseur-12-235.png" alt="Compresseur 12/235" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '10px 24px' }} />
-                </div>
-                <div style={{ padding: '12px 16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                    <div>
-                      <p style={{ margin: 0, fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>{compresseurNom}</p>
-                      <p style={{ margin: '2px 0 0', fontSize: '0.68rem', color: '#94a3b8' }}>{nbActive} sableuse{nbActive !== 1 ? 's' : ''} active{nbActive !== 1 ? 's' : ''} · {gnrRate} L/h</p>
-                    </div>
-                    <Badge status={nbActive > 0 ? 'running' : 'stopped'} />
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
-                      <span style={{ color: '#94a3b8' }}>Durée session</span>
-                      <span style={{ color: '#0f172a', fontWeight: 700 }}>{fmtH(sessionH)}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
-                      <span style={{ color: '#94a3b8' }}>Autonomie estimée</span>
-                      <span style={{ color: levelColor(gnrPct), fontWeight: 700 }}>≈ {gnrAutonomieH} h</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', marginBottom: 3 }}>
-                      <span style={{ color: '#64748b', fontWeight: 600 }}>GNR restant</span>
-                      <span style={{ color: levelColor(gnrPct), fontWeight: 800 }}>{gnrPct} % — ≈{Math.round(gnrRestL)} L</span>
-                    </div>
-                    <Bar pct={gnrPct} color={levelColor(gnrPct)} />
-                  </div>
-                  <ActionBtn onClick={() => openModal({ kind: 'plein_gnr', ieId: cmpIE?.id ?? '' })} color="#3FA0D6" icon={Fuel} label="Saisir plein GNR" />
-                </div>
-              </div>
-
-              {/* Dépoussiéreur */}
-              <div style={{ flex: 1, background: '#fff', borderRadius: 14, overflow: 'hidden', border: `1.5px solid ${depFillPct > 80 ? '#fca5a5' : '#e2e8f0'}`, boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
-                <div style={{ height: 190, background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid #f1f5f9' }}>
-                  <img src="/images/installation/depoussiereur-22kw.png" alt="Dépoussiéreur 22 KW" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '10px 24px' }} />
-                </div>
-                <div style={{ padding: '12px 16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                    <div>
-                      <p style={{ margin: 0, fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>{depNom}</p>
-                      <p style={{ margin: '2px 0 0', fontSize: '0.68rem', color: '#94a3b8' }}>Donaldson · Filtration cartouche</p>
-                    </div>
-                    <Badge status={nbActive > 0 ? 'running' : 'stopped'} />
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', marginBottom: 3 }}>
-                      <span style={{ color: '#64748b', fontWeight: 600 }}>Seau récupération</span>
-                      <span style={{ color: depFillPct > 80 ? '#ef4444' : depFillPct > 60 ? '#f59e0b' : '#16a34a', fontWeight: 800 }}>{depFillPct} %</span>
-                    </div>
-                    <Bar pct={depFillPct} color={depFillPct > 80 ? '#ef4444' : depFillPct > 60 ? '#f59e0b' : '#16a34a'} />
-                    <p style={{ margin: '3px 0 0', fontSize: '0.66rem', color: '#94a3b8' }}>Capacité restante : ≈ {Math.max(0, Math.round(bucketKg - abrasifConsumedKg))} kg</p>
-                  </div>
-                  <ActionBtn onClick={() => openModal({ kind: 'anomalie', ieId: depIE?.id ?? null, nom: depNom })} color="#d97706" icon={AlertTriangle} label="Déclarer anomalie" />
-                </div>
-              </div>
-            </div>
-
-            {isDemo && (
-              <div style={{ background: '#eff6ff', border: '1.5px dashed #93c5fd', borderRadius: 12, padding: '14px 18px', textAlign: 'center' }}>
-                <p style={{ margin: '0 0 4px', fontWeight: 700, fontSize: '0.85rem', color: '#1d4ed8' }}>Affichage de démonstration</p>
-                <p style={{ margin: '0 0 10px', fontSize: '0.78rem', color: '#3b82f6' }}>Niveaux, heures et consommations simulés. Créez une installation pour connecter vos vraies données et activer les actions (recharge, plein, anomalie, clôture).</p>
-                <button onClick={() => navigate('/chef/installation/creer')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#3FA0D6', color: '#fff', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: '0.83rem', fontWeight: 700, cursor: 'pointer' }}>
-                  <Plus size={14} /> Créer une installation
-                </button>
-              </div>
-            )}
-          </div>
-
-          <StatsPanel
-            nbActive={nbActive} total={sableuses.length}
-            alertesCount={alertesCount} navigate={navigate}
-            isDemo={isDemo} debitTotal={debitTotal}
-            gnrPct={gnrPct} sessionH={sessionH}
-            onCloture={() => openModal({ kind: 'stopper_tout' })}
-            anyActive={nbActive > 0}
-          />
         </div>
       </div>
 
@@ -739,6 +963,7 @@ export default function VueInstallationPage() {
 
       <style>{`
         @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+        @keyframes sbpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.4;transform:scale(1.5)}}
         @media(max-width:767px){
           .install-aside{ display:none !important; }
           .install-main-row{ flex-direction:column; }

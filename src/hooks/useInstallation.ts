@@ -4,6 +4,7 @@ import type {
   Installation, InstallationEquipement, SessionSableuse, Equipement,
   RechargeAbrasif, PleinGNR, AnomalieMateriel,
 } from '@/types'
+import { etatGNR, etatTremie, etatSeau, type EtatEquipement } from '@/lib/alertes'
 
 /* ── Taux de conso GNR selon nb de sableuses actives ── */
 function gnrConsommationRate(eq: Equipement, nbActives: number): number {
@@ -100,6 +101,10 @@ export interface InstallationState {
   sableuseDureeH:     (id: string) => number
   sableuseDureeTodayH:(id: string) => number
   isActive:           (id: string) => boolean
+  /* Partage et alertes */
+  sharingMap:         Map<string, InstallationEquipement[]>
+  etatIE:             (ie: InstallationEquipement) => EtatEquipement
+  alertesIECount:     number
   /* Actions */
   startSableuse:      (instEqId: string) => Promise<void>
   stopSableuse:       (instEqId: string) => Promise<void>
@@ -111,7 +116,10 @@ export interface InstallationState {
 }
 
 /* ══════════════════════════ HOOK ══════════════════════════════ */
-export function useInstallation(worksiteId: string | null | undefined): InstallationState {
+export function useInstallation(
+  worksiteId:     string | null | undefined,
+  installationId?: string | null,
+): InstallationState {
   const [loading,          setLoading]          = useState(true)
   const [installation,     setInstallation]     = useState<Installation | null>(null)
   const [allIE,            setAllIE]            = useState<InstallationEquipement[]>([])
@@ -123,14 +131,12 @@ export function useInstallation(worksiteId: string | null | undefined): Installa
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = useCallback(async () => {
-    if (!worksiteId) { setLoading(false); return }
+    if (!worksiteId && !installationId) { setLoading(false); return }
 
-    const { data: inst } = await supabase
-      .from('installations')
-      .select('*')
-      .eq('chantier_id', worksiteId)
-      .eq('statut', 'actif')
-      .maybeSingle()
+    /* Si on a l'ID direct de l'installation, on l'utilise (priorité) */
+    const { data: inst } = installationId
+      ? await supabase.from('installations').select('*').eq('id', installationId).maybeSingle()
+      : await supabase.from('installations').select('*').eq('chantier_id', worksiteId!).eq('statut', 'actif').maybeSingle()
 
     if (!inst) {
       setInstallation(null); setAllIE([]); setSessions([])
@@ -168,7 +174,7 @@ export function useInstallation(worksiteId: string | null | undefined): Installa
       )
     }
     setLoading(false)
-  }, [worksiteId])
+  }, [worksiteId, installationId])
 
   useEffect(() => {
     load()
@@ -228,6 +234,43 @@ export function useInstallation(worksiteId: string | null | undefined): Installa
   }
 
   const isActive = (id: string) => sessions.some(s => s.installation_equipement_id === id && !s.fin)
+
+  /* ── Carte de partage : ieId → sableuses qui le référencent ── */
+  const sharingMap = new Map<string, InstallationEquipement[]>()
+  for (const sb of sableuses) {
+    for (const refId of [sb.compresseur_ie_id, sb.tremie_ie_id, sb.depoussiéreur_ie_id]) {
+      if (!refId) continue
+      const list = sharingMap.get(refId) ?? []
+      list.push(sb)
+      sharingMap.set(refId, list)
+    }
+  }
+
+  /* ── État d'alerte d'un IE (GNR, trémie, seau) ── */
+  function etatIE(ie: InstallationEquipement): EtatEquipement {
+    const type = ie.equipements?.type
+    if (type === 'compresseur') {
+      const litres = gnrLitresRestant(ie.id)
+      const capacite = ie.equipements?.capacite_gnr ?? 300
+      const autoH = gnrAutonomieH(ie.id)
+      return etatGNR(litres, capacite, autoH)
+    }
+    if (type === 'tremie') {
+      const kg = tremieKgRestant(ie.id)
+      const total = (ie.quantite_abrasif_depart ?? 0) +
+        rechargesAbrasif.filter(r => r.installation_equipement_id === ie.id).reduce((s, r) => s + r.kg_ajoutes, 0)
+      return etatTremie(kg, total, currentDebit)
+    }
+    if (type === 'depoussiéreur') {
+      const fillPct = Math.min(100, Math.round((abrasifConsumed / (ie.equipements?.volume_seau ?? 150)) * 100))
+      return etatSeau(fillPct)
+    }
+    return { niveau: 'ok', valeur: 100, autonomieH: null }
+  }
+
+  /* Compte les IEs uniques en alerte (warning ou danger) */
+  const alertesIECount = [...compresseurs, ...tremies, ...depoussiéreurs]
+    .filter(ie => etatIE(ie).niveau !== 'ok').length
 
   /* ── Actions ── */
   async function startSableuse(instEqId: string) {
@@ -322,5 +365,6 @@ export function useInstallation(worksiteId: string | null | undefined): Installa
     startSableuse, stopSableuse, stopAll,
     addRechargeAbrasif, addPleinGNR, addAnomalie,
     refresh: load,
+    sharingMap, etatIE, alertesIECount,
   }
 }

@@ -12,6 +12,7 @@ export default function UrgenceModal({ onClose }: Props) {
   const { user } = useAuth()
   const { worksite } = useWorksite()
   const [description, setDescription] = useState('')
+  const [confirme,   setConfirme]   = useState(false)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
 
@@ -78,13 +79,35 @@ export default function UrgenceModal({ onClose }: Props) {
               </div>
 
               <button
+                onClick={() => setConfirme(c => !c)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '0.65rem',
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  padding: '0.5rem 0', textAlign: 'left', width: '100%',
+                }}
+              >
+                <div style={{
+                  width: '20px', height: '20px', borderRadius: '4px', flexShrink: 0,
+                  border: `2px solid ${confirme ? '#dc2626' : '#d1d5db'}`,
+                  background: confirme ? '#dc2626' : '#fff',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}>
+                  {confirme && <span style={{ color: '#fff', fontSize: '13px', lineHeight: 1 }}>✓</span>}
+                </div>
+                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#991b1b', lineHeight: 1.4 }}>
+                  Je confirme qu'il s'agit d'un danger réel et immédiat pour moi ou un collègue
+                </span>
+              </button>
+
+              <button
                 onClick={envoyer}
-                disabled={sending || !worksite}
+                disabled={sending || !worksite || !confirme}
                 style={{
                   background: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.75rem',
-                  padding: '1rem', fontSize: '1rem', fontWeight: 800, cursor: sending || !worksite ? 'not-allowed' : 'pointer',
+                  padding: '1rem', fontSize: '1rem', fontWeight: 800,
+                  cursor: sending || !worksite || !confirme ? 'not-allowed' : 'pointer',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                  opacity: sending || !worksite ? 0.7 : 1,
+                  opacity: sending || !worksite || !confirme ? 0.5 : 1,
                 }}
               >
                 {sending

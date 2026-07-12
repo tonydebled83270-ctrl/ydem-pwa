@@ -7,4 +7,12 @@ if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KE
   console.warn('⚠️  Variables Supabase manquantes — crée un fichier .env avec VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY.')
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    // Durée de vie du token d'accès : 7 jours (en secondes)
+    // Configurer aussi dans Supabase Dashboard → Auth → JWT Expiry
+    storageKey: 'ydem-auth',
+  },
+})

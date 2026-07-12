@@ -129,7 +129,7 @@ export default function SignalerPage() {
     })
 
     setSaving(false)
-    if (error) { setErreur("Impossible d'envoyer. Réessaie."); return }
+    if (error) { setErreur("Envoi échoué. Vérifie ta connexion et réessaie — ton message n'a pas été envoyé."); return }
     setOk(true)
     setTimeout(() => { setOk(false); reset() }, 4000)
   }
@@ -155,9 +155,9 @@ export default function SignalerPage() {
 
   return (
     <div>
-      <h1 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: '0.25rem' }}>Signaler</h1>
-      <p style={{ margin: '0 0 1.25rem', fontSize: '0.82rem', color: 'var(--color-texte-doux)', lineHeight: 1.4 }}>
-        Pour informer le chef ou demander quelque chose. Pour stopper le chantier, utilise le bouton <strong>Urgence</strong> en haut à droite.
+      <h1 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: '0.25rem' }}>Contacter le chef</h1>
+      <p style={{ margin: '0 0 1.25rem', fontSize: '0.88rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
+        Pour lui signaler quelque chose ou lui faire une demande. Pour une urgence, utilise le bouton rouge <strong>Urgence</strong> en haut à droite.
       </p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

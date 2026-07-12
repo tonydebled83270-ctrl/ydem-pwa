@@ -38,7 +38,7 @@ export default function ChecklistsPage() {
     const since = new Date(Date.now() - 14 * 86_400_000).toISOString()
 
     const [{ data: inst }, { data: ws }, { data: users }] = await Promise.all([
-      supabase.from('checklist_instances').select('*').gte('created_at', since).order('created_at', { ascending: false }),
+      supabase.from('checklist_instances').select('id,worksite_id,date,template_id,checked_items,checked_by,verified_by_chef,created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(100),
       supabase.from('worksites').select('id, name'),
       supabase.from('users').select('id, name').in('role', ['operator', 'chef', 'admin']),
     ])

@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { OPERATION_LABELS, PHOTOS_OBLIGATOIRES, type OperationType } from '@/types'
 import type { TimeEntry } from '@/types'
-import { Loader, Clock, CheckCircle, Tablet, ChevronDown, ChevronUp, Camera, ChevronRight, ClipboardList, X } from 'lucide-react'
+import { Loader, Clock, CheckCircle, Tablet, ChevronDown, ChevronUp, Camera, ChevronRight, ClipboardList, X, PhoneCall, RefreshCw } from 'lucide-react'
 import ChecklistFinWidget from '@/components/ChecklistFinWidget'
 import ActionAttendue from '@/components/ActionAttendue'
 import { useNavigate } from 'react-router-dom'
@@ -158,13 +158,13 @@ function MesHeuresMois({ userId, worksiteId }: { userId: string; worksiteId: str
 /* ─── Page principale ──────────────────────────────────────── */
 
 export default function OperationPage() {
-  const { worksite, operations, loading: wsLoading, refresh: wsRefresh } = useWorksite()
+  const { worksite, operations, loading: wsLoading, error: wsError, refresh: wsRefresh } = useWorksite()
   const { user } = useAuth()
 
   const [entry,           setEntry]           = useState<TimeEntry | null | undefined>(undefined)
   const [loading,         setLoading]         = useState(true)
   const [showHeures,      setShowHeures]      = useState(false)
-  const [showChecklist,   setShowChecklist]   = useState(false)
+  const [showChecklist,   setShowChecklist]   = useState(true)
   const [checklistFaite,  setChecklistFaite]  = useState<boolean | null>(null)
   const [nbPhotosMq,      setNbPhotosMq]      = useState(0)
 
@@ -200,7 +200,7 @@ export default function OperationPage() {
     setLoading(true)
     const today = todayStr()
     const [{ data: te }, { data: cl }, { data: ph }] = await Promise.all([
-      supabase.from('timeentries').select('*').eq('worksite_id', worksite.id).eq('user_id', user.id).eq('date', today).maybeSingle(),
+      supabase.from('timeentries').select('clock_in,clock_out,pause_min').eq('worksite_id', worksite.id).eq('user_id', user.id).eq('date', today).maybeSingle(),
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
       opEnCours
         ? supabase.from('photos').select('type').eq('operation_id', opEnCours.id)
@@ -252,13 +252,48 @@ export default function OperationPage() {
   })()
 
   if (wsLoading || loading) return (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '3rem', color: 'var(--color-texte-doux)' }}>
-      <Loader size={28} style={{ animation: 'spin 1s linear infinite' }} />
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', paddingTop: '4rem', gap: '0.85rem', color: 'var(--color-texte-doux)' }}>
+      <Loader size={32} style={{ animation: 'spin 1s linear infinite' }} />
+      <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 500 }}>Chargement de ton chantier…</p>
     </div>
   )
 
+  if (wsError || !worksite) return (
+    <div className="card" style={{ textAlign: 'center', padding: '2rem 1.5rem' }}>
+      <Tablet size={40} color="var(--color-texte-doux)" style={{ margin: '0 auto 1rem', display: 'block' }} />
+      <p style={{ margin: '0 0 0.4rem', fontWeight: 700, fontSize: '1rem', color: 'var(--color-texte)' }}>
+        Aucun chantier assigné
+      </p>
+      <p style={{ margin: '0 0 1.25rem', fontSize: '0.85rem', color: 'var(--color-texte-doux)', lineHeight: 1.6 }}>
+        Tu n'es pas encore affecté à un chantier actif.<br />
+        Demande à ton chef de t'assigner depuis sa tablette :<br />
+        <strong>Équipe & heures → sélectionner ton nom → chantier</strong>
+      </p>
+      <button
+        onClick={() => wsRefresh()}
+        style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: '0 auto', background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.65rem 1.25rem', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer' }}
+      >
+        <PhoneCall size={16} /> Actualiser
+      </button>
+    </div>
+  )
+
+  const prenomUser = user?.name?.split(' ')[0] ?? ''
+
   return (
     <div>
+      {/* Bonjour + chantier */}
+      {worksite && (
+        <div style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px solid var(--color-bordure)' }}>
+          <p style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--color-texte)' }}>
+            Bonjour {prenomUser} 👋
+          </p>
+          <p style={{ margin: '0.1rem 0 0', fontSize: '0.82rem', color: 'var(--color-texte-doux)' }}>
+            Tu es sur le chantier <strong>{worksite.name}</strong>
+          </p>
+        </div>
+      )}
+
       {/* Statut de présence — visible immédiatement */}
       {enCours && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: '#dcfce7', border: '2px solid #16a34a', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
@@ -325,33 +360,33 @@ export default function OperationPage() {
         />
       )}
 
-      {/* Opération en cours */}
+      {/* Étape de travail en cours */}
       {opEnCours ? (
         <div className="card" style={{ marginBottom: '1rem', background: 'var(--color-ydem-light)', border: '2px solid var(--color-ydem)' }}>
-          <p style={{ margin: '0 0 0.2rem', fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-ydem-dark)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Opération en cours
+          <p style={{ margin: '0 0 0.2rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-ydem-dark)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            Étape de travail en cours
           </p>
-          <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>
+          <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700 }}>
             {opEnCours.custom_label ?? OPERATION_LABELS[opEnCours.type as OperationType] ?? opEnCours.type}
           </p>
           {opEnCours.planned_hours != null && (
-            <p style={{ margin: '0.3rem 0 0', fontSize: '0.82rem', color: 'var(--color-texte-doux)' }}>
+            <p style={{ margin: '0.3rem 0 0', fontSize: '0.88rem', color: 'var(--color-texte-doux)' }}>
               Objectif : {opEnCours.planned_hours}h
             </p>
           )}
           {/* Statut checklist du matin */}
-          <div style={{ marginTop: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.4rem 0.65rem', borderRadius: '0.45rem', background: checklistFaite ? '#dcfce7' : checklistFaite === false ? '#fff7ed' : 'transparent' }}>
-            {checklistFaite === true && <><CheckCircle size={14} color="#16a34a" /><span style={{ fontSize: '0.75rem', color: '#166534', fontWeight: 600 }}>Checklist du matin validée par le chef</span></>}
-            {checklistFaite === false && <><Clock size={14} color="#c2410c" /><span style={{ fontSize: '0.75rem', color: '#9a3412', fontWeight: 600 }}>Checklist du matin en attente</span></>}
+          <div style={{ marginTop: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.75rem', borderRadius: '0.45rem', background: checklistFaite ? '#dcfce7' : checklistFaite === false ? '#fff7ed' : 'transparent' }}>
+            {checklistFaite === true && <><CheckCircle size={16} color="#16a34a" /><span style={{ fontSize: '0.85rem', color: '#166534', fontWeight: 600 }}>Vérifications du matin — OK</span></>}
+            {checklistFaite === false && <><Clock size={16} color="#c2410c" /><span style={{ fontSize: '0.85rem', color: '#9a3412', fontWeight: 600 }}>Vérifications du matin — en attente du chef</span></>}
           </div>
         </div>
       ) : (
         <div className="card" style={{ marginBottom: '1rem', textAlign: 'center', padding: '2rem 1.25rem' }}>
-          <Tablet size={36} color="var(--color-ydem)" style={{ margin: '0 auto 0.75rem', display: 'block' }} />
-          <p style={{ margin: '0 0 0.4rem', fontWeight: 700, color: 'var(--color-texte)' }}>En attente du chef</p>
-          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
-            Le chef doit démarrer une opération depuis sa tablette.<br />
-            Elle s'affichera ici automatiquement.
+          <Tablet size={40} color="var(--color-ydem)" style={{ margin: '0 auto 0.85rem', display: 'block' }} />
+          <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '1.05rem', color: 'var(--color-texte)' }}>En attente du chef</p>
+          <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--color-texte-doux)', lineHeight: 1.6 }}>
+            Le chef doit lancer ton étape de travail depuis la tablette.<br />
+            Elle apparaîtra ici automatiquement.
           </p>
         </div>
       )}
@@ -365,7 +400,7 @@ export default function OperationPage() {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <ClipboardList size={18} color="var(--color-ydem-dark)" />
-              <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-texte)' }}>Contrôle qualité</span>
+              <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-texte)' }}>Points à vérifier</span>
             </div>
             {showChecklist
               ? <ChevronUp size={18} color="var(--color-texte-doux)" />
@@ -412,49 +447,44 @@ export default function OperationPage() {
         </button>
       )}
 
-      {/* Pointage du jour */}
-      <h2 style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.5rem' }}>
-        Mon pointage aujourd'hui
+      {/* Mes heures aujourd'hui */}
+      <h2 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.5rem' }}>
+        Mes heures aujourd'hui
       </h2>
 
       {entry ? (
         <div className="card" style={{ marginBottom: '1rem' }}>
-          <div style={{ display: 'flex', gap: '1.25rem', fontSize: '0.95rem', flexWrap: 'wrap', marginBottom: heures !== null ? '0.75rem' : 0 }}>
+          <div style={{ display: 'flex', gap: '1.5rem', fontSize: '1rem', flexWrap: 'wrap', marginBottom: heures !== null ? '0.75rem' : 0 }}>
             <span><span style={{ color: 'var(--color-texte-doux)' }}>Arrivée </span><strong>{formatTime(entry.clock_in)}</strong></span>
             <span><span style={{ color: 'var(--color-texte-doux)' }}>Départ </span><strong>{formatTime(entry.clock_out)}</strong></span>
             {(entry.pause_min ?? 0) > 0 && (
               <span><span style={{ color: 'var(--color-texte-doux)' }}>Pause </span><strong>{entry.pause_min} min</strong></span>
             )}
           </div>
-          {enCours && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--color-ydem-dark)', fontWeight: 600, fontSize: '0.88rem' }}>
-              <Clock size={16} /> Pointé depuis {formatTime(entry!.clock_in)}
-            </div>
-          )}
           {aFini && heures !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#16a34a', fontWeight: 700, fontSize: '0.95rem' }}>
-              <CheckCircle size={16} /> {fmtH(heures)} aujourd'hui
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#16a34a', fontWeight: 700, fontSize: '1rem' }}>
+              <CheckCircle size={16} /> {fmtH(heures)} pointées aujourd'hui
             </div>
           )}
           {entry.source === 'manuelle' && (
-            <p style={{ margin: '0.5rem 0 0', fontSize: '0.78rem', color: 'var(--color-alerte-orange)', fontWeight: 600 }}>
-              ⚠ Saisie manuelle par le chef
+            <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: 'var(--color-alerte-orange)', fontWeight: 600 }}>
+              ⚠ Horaires saisis par le chef (tablette non disponible)
             </p>
           )}
           {entry.corrected_at && (
-            <p style={{ margin: '0.35rem 0 0', fontSize: '0.78rem', color: '#6b21a8', fontWeight: 600 }}>
-              Pointage corrigé par le chef
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#6b21a8', fontWeight: 600 }}>
+              Horaires ajustés par le chef — si tu as un doute, parle-lui directement.
             </p>
           )}
         </div>
       ) : (
         <div className="card" style={{ marginBottom: '1.25rem', padding: '1.1rem 1.25rem', background: 'var(--color-fond)', border: '1.5px solid var(--color-bordure)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.4rem' }}>
-            <Tablet size={22} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
-            <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem' }}>Pas encore pointé aujourd'hui</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
+            <Tablet size={24} color="var(--color-texte-doux)" style={{ flexShrink: 0 }} />
+            <p style={{ margin: 0, fontWeight: 700, fontSize: '1rem' }}>Pas encore enregistré aujourd'hui</p>
           </div>
-          <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
-            Demande à ton chef de te pointer à l'arrivée sur la <strong>tablette du chantier</strong>.
+          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--color-texte-doux)', lineHeight: 1.6 }}>
+            Demande à ton chef de t'enregistrer à l'arrivée sur la <strong>tablette du chantier</strong>.
           </p>
         </div>
       )}
@@ -485,6 +515,16 @@ export default function OperationPage() {
           )}
         </div>
       )}
+
+      {/* Bouton actualiser discret */}
+      <div style={{ textAlign: 'center', paddingTop: '0.5rem', paddingBottom: '0.75rem' }}>
+        <button
+          onClick={() => { loadData(); wsRefresh() }}
+          style={{ background: 'none', border: '1px solid var(--color-bordure)', borderRadius: '0.5rem', padding: '0.45rem 1rem', fontSize: '0.78rem', color: 'var(--color-texte-doux)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+        >
+          <RefreshCw size={12} /> Actualiser
+        </button>
+      </div>
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>

@@ -86,10 +86,14 @@ export default function PinModal({ titre, description, onConfirm, onCancel, erre
         </div>
 
         {description && (
-          <p style={{ margin: '0 0 1.25rem', fontSize: '0.9rem', color: 'var(--color-texte-doux)' }}>
+          <p style={{ margin: '0 0 0.25rem', fontSize: '0.9rem', color: 'var(--color-texte-doux)' }}>
             {description}
           </p>
         )}
+
+        <p style={{ margin: '0 0 0.25rem', fontSize: '0.88rem', color: 'var(--color-texte-doux)', lineHeight: 1.4 }}>
+          Saisis ton <strong>code personnel à 4 chiffres</strong> pour confirmer.
+        </p>
 
         {/* 4 cases de saisie */}
         <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', margin: '1.25rem 0' }}>
@@ -121,9 +125,14 @@ export default function PinModal({ titre, description, onConfirm, onCancel, erre
 
         {/* Erreur PIN */}
         {erreur && (
-          <p role="alert" style={{ textAlign: 'center', color: 'var(--color-alerte-rouge)', fontSize: '0.9rem', margin: '0 0 0.75rem' }}>
-            {erreur}
-          </p>
+          <div role="alert" style={{ background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '0.6rem', padding: '0.65rem 0.85rem', marginBottom: '0.85rem', textAlign: 'center' }}>
+            <p style={{ margin: '0 0 0.25rem', color: '#dc2626', fontSize: '0.9rem', fontWeight: 700 }}>
+              {erreur}
+            </p>
+            <p style={{ margin: 0, color: '#b91c1c', fontSize: '0.78rem', lineHeight: 1.4 }}>
+              Si tu as oublié ton code, demande à l'administrateur de le réinitialiser.
+            </p>
+          </div>
         )}
 
         <button

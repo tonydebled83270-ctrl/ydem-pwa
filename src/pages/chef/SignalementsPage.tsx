@@ -73,6 +73,7 @@ export default function SignalementsPage() {
   const [showResolus,    setShowResolus]    = useState(false)
   const [, setTick] = useState(0)
   const photoInputRef = useRef<HTMLInputElement>(null)
+  const loadRef = useRef<() => void>(() => {})
 
   // mise à jour du chrono toutes les minutes
   useEffect(() => {
@@ -89,6 +90,7 @@ export default function SignalementsPage() {
       .select('*')
       .eq('worksite_id', worksite.id)
       .order('at', { ascending: false })
+      .limit(100)
 
     if (reqs && reqs.length > 0) {
       const userIds = [...new Set(reqs.map((r: Request) => r.user_id))]
@@ -111,6 +113,7 @@ export default function SignalementsPage() {
       .eq('worksite_id', worksite.id)
       .is('resolved_at', null)
       .order('started_at', { ascending: false })
+      .limit(50)
 
     // Blocages résolus (5 derniers)
     const { data: resolus } = await supabase
@@ -142,7 +145,16 @@ export default function SignalementsPage() {
     setLoading(false)
   }
 
+  useEffect(() => { loadRef.current = load })
+
   useEffect(() => { load() }, [worksite?.id])
+
+  /* Rafraîchit quand le chef revient sur la page — ref pour éviter closure périmée */
+  useEffect(() => {
+    function onVisible() { if (document.visibilityState === 'visible') loadRef.current() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
 
   async function marquerTraite(id: string) {
     setHandling(id)

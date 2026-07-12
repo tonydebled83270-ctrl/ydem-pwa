@@ -22,7 +22,7 @@ export default function PhotosSection({ operationId, worksiteId, operationType, 
   const pendingType = useRef<string | null>(null)
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('photos').select('*').eq('operation_id', operationId)
+    const { data } = await supabase.from('photos').select('id,type,url').eq('operation_id', operationId).limit(200)
     setPhotos((data ?? []) as Photo[])
   }, [operationId])
 

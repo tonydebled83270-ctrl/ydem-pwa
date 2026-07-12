@@ -69,11 +69,11 @@ export default function ChantierDetailPage() {
     if (!id) return
     async function load() {
       const [{ data: ws }, { data: ops }, { data: te }, { data: chefList }, { data: resData }] = await Promise.all([
-        supabase.from('worksites').select('*').eq('id', id).single(),
-        supabase.from('operations').select('*').eq('worksite_id', id).order('"order"', { ascending: true }),
-        supabase.from('timeentries').select('*').eq('worksite_id', id),
+        supabase.from('worksites').select('id,name,detail,client,location,paint_system,paint_spec,coats,status,created_by,created_at,conteneur_id,assigned_chef_id,worksite_type_id').eq('id', id).single(),
+        supabase.from('operations').select('id,worksite_id,type,order,status,planned_hours,planned_days,initial_planned_hours,initial_planned_days,started_at,validated_at,validated_by,reopened,custom_label,step_checklist').eq('worksite_id', id).order('"order"', { ascending: true }),
+        supabase.from('timeentries').select('user_id,worksite_id,operation_id,clock_in,clock_out,pause_min,source,corrected_at').eq('worksite_id', id),
         supabase.from('users').select('id, name').eq('role', 'chef').order('name'),
-        supabase.from('reserves').select('*').eq('worksite_id', id).order('created_at', { ascending: false }),
+        supabase.from('reserves').select('*').eq('worksite_id', id).order('created_at', { ascending: false }).limit(200),
       ])
       if (ws) {
         setWorksite(ws as Worksite)
@@ -137,7 +137,7 @@ export default function ChantierDetailPage() {
     }
 
     const { data: ops } = await supabase
-      .from('operations').select('*').eq('worksite_id', id).order('"order"', { ascending: true })
+      .from('operations').select('id,worksite_id,type,order,status,planned_hours,planned_days,initial_planned_hours,initial_planned_days,started_at,validated_at,validated_by,reopened,custom_label,step_checklist').eq('worksite_id', id).order('"order"', { ascending: true })
     setOperations((ops ?? []) as Operation[])
     setSaving(false)
     setEditMode(false)
@@ -269,7 +269,7 @@ export default function ChantierDetailPage() {
               const planned = op.planned_hours ?? null
               const pct     = planned && planned > 0 ? Math.round(((actual - planned) / planned) * 100) : null
               return {
-                label:   OPERATION_LABELS[op.type as OperationType] ?? op.type,
+                label:   op.custom_label ?? OPERATION_LABELS[op.type as OperationType] ?? op.type,
                 actual, planned, pct,
                 voyant:  heuresVoyant(planned, actual),
                 status:  op.status,
@@ -366,7 +366,7 @@ export default function ChantierDetailPage() {
                     <div style={{ color: scfg.color, flexShrink: 0 }}>
                       {op.status === 'terminee' ? <CheckCircle size={15} /> : op.status === 'en_cours' ? <Loader size={15} style={{ animation: 'spin 2s linear infinite' }} /> : <Circle size={15} />}
                     </div>
-                    <span style={{ flex: 1, fontSize: '0.85rem', fontWeight: 500 }}>{OPERATION_LABELS[op.type as OperationType] ?? op.type}</span>
+                    <span style={{ flex: 1, fontSize: '0.85rem', fontWeight: 500 }}>{op.custom_label ?? OPERATION_LABELS[op.type as OperationType] ?? op.type}</span>
                     <input
                       className="input" type="number" min="0" step="0.5" placeholder="—"
                       value={editH[op.id] ?? ''}
@@ -389,7 +389,7 @@ export default function ChantierDetailPage() {
                     {op.status === 'terminee' ? <CheckCircle size={16} /> : op.status === 'en_cours' ? <Loader size={16} style={{ animation: 'spin 2s linear infinite' }} /> : <Circle size={16} />}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ fontSize: '0.82rem', fontWeight: 500 }}>{OPERATION_LABELS[op.type as OperationType] ?? op.type}</span>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 500 }}>{op.custom_label ?? OPERATION_LABELS[op.type as OperationType] ?? op.type}</span>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-texte-doux)', marginTop: '0.1rem' }}>
                       {/* Heures */}
                       {op.planned_hours != null ? (

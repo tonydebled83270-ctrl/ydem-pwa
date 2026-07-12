@@ -47,6 +47,7 @@ export default function ReservesPage() {
       .from('reserves')
       .select('*')
       .order('created_at', { ascending: false })
+      .limit(300)
 
     if (!res) { setLoading(false); return }
 
@@ -124,9 +125,10 @@ export default function ReservesPage() {
       type: 'reserve_treated', author: user.id, role: user.role, at: now,
       action: `Réserve traitée — ${reserve.title}`,
       detail: {
-        chantier:  reserve.worksite_name,
-        reserve:   reserve.title,
-        severite:  reserve.severity,
+        chantier:   reserve.worksite_name,
+        worksite_id: reserve.worksite_id,
+        reserve:    reserve.title,
+        severite:   reserve.severity,
         avec_photo: !!resolution_photo_url,
       },
     })

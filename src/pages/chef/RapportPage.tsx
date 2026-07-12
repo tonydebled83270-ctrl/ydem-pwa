@@ -81,7 +81,7 @@ function computeHours(entries: any[]): number {
 async function buildContent(worksite: any, operations: Operation[]) {
   const opIds = operations.map(o => o.id)
   const [{ data: allEntries }, { data: photos }, { data: measurements }] = await Promise.all([
-    supabase.from('timeentries').select('*').eq('worksite_id', worksite.id),
+    supabase.from('timeentries').select('user_id,operation_id,clock_in,clock_out,pause_min,source,corrected_at,validated_at').eq('worksite_id', worksite.id),
     supabase.from('photos').select('id,operation_id,type,url,taken_at').eq('worksite_id', worksite.id).order('taken_at'),
     opIds.length > 0
       ? supabase.from('measurements').select('operation_id,kind,value,unit,photo_url,at').in('operation_id', opIds).order('at')
@@ -165,8 +165,8 @@ async function buildSuiviContent(worksite: any, operations: Operation[]) {
     { data: requests },
     { data: reserves },
   ] = await Promise.all([
-    supabase.from('timeentries').select('*').eq('worksite_id', worksite.id),
-    supabase.from('photos').select('*').eq('worksite_id', worksite.id).order('taken_at'),
+    supabase.from('timeentries').select('user_id,operation_id,clock_in,clock_out,pause_min,source,corrected_at,validated_at').eq('worksite_id', worksite.id),
+    supabase.from('photos').select('id,operation_id,type,url,taken_at,legende,visible_client').eq('worksite_id', worksite.id).order('taken_at'),
     supabase.from('requests').select('*').eq('worksite_id', worksite.id).order('at'),
     supabase.from('reserves').select('*').eq('worksite_id', worksite.id).order('created_at'),
   ])
@@ -179,7 +179,7 @@ async function buildSuiviContent(worksite: any, operations: Operation[]) {
     const pctTemps  = plannedH && plannedH > 0 ? Math.min(Math.round((actualH / plannedH) * 100), 999) : null
     const opPhotos  = (photos ?? []).filter((p: any) => p.operation_id === op.id).map((p: any) => ({ url: p.url, type: p.type, taken_at: p.taken_at }))
     return {
-      type: op.type, label: OPERATION_LABELS[op.type as OperationType] ?? op.type, status: op.status,
+      type: op.type, label: op.custom_label ?? OPERATION_LABELS[op.type as OperationType] ?? op.type, status: op.status,
       planned_h: plannedH, planned_d: plannedD, initial_h: op.initial_planned_hours ?? null, initial_d: op.initial_planned_days ?? null,
       actual_h: actualH, pct_temps: pctTemps,
       started_at: op.started_at, validated_at: op.validated_at,
@@ -745,8 +745,8 @@ async function exportSablagePDF(worksite: any, operations: Operation[]) {
 
   const [logo, { data: photos }, { data: entries }] = await Promise.all([
     getLogoDataUrl(),
-    supabase.from('photos').select('*').eq('worksite_id', worksite.id).order('taken_at'),
-    sablageOp ? supabase.from('timeentries').select('*').eq('operation_id', sablageOp.id) : Promise.resolve({ data: [] }),
+    supabase.from('photos').select('id,operation_id,type,url,taken_at,legende').eq('worksite_id', worksite.id).order('taken_at'),
+    sablageOp ? supabase.from('timeentries').select('user_id,operation_id,clock_in,clock_out,pause_min,source,corrected_at').eq('operation_id', sablageOp.id) : Promise.resolve({ data: [] }),
   ])
 
   const sablageH = sablageOp ? Math.round(computeHours(entries ?? []) * 10) / 10 : 0
@@ -1630,16 +1630,16 @@ export default function RapportPage() {
 
   /* Charge tous les chantiers pour le sélecteur */
   useEffect(() => {
-    supabase.from('worksites').select('*').order('created_at', { ascending: false })
+    supabase.from('worksites').select('id,name,client,status,created_at').order('created_at', { ascending: false }).limit(100)
       .then(({ data }) => setAllWorksites((data ?? []) as Worksite[]))
   }, [])
 
   /* Quand l'utilisateur sélectionne un chantier précis */
   useEffect(() => {
     if (!selectedWsId) { setOverrideWs(null); setOverrideOps([]); return }
-    supabase.from('worksites').select('*').eq('id', selectedWsId).single()
+    supabase.from('worksites').select('id,name,detail,client,location,paint_system,paint_spec,coats,status,created_by,created_at,conteneur_id,assigned_chef_id,worksite_type_id').eq('id', selectedWsId).single()
       .then(({ data }) => { if (data) setOverrideWs(data as Worksite) })
-    supabase.from('operations').select('*').eq('worksite_id', selectedWsId).order('"order"', { ascending: true })
+    supabase.from('operations').select('id,worksite_id,type,order,status,planned_hours,planned_days,initial_planned_hours,initial_planned_days,started_at,validated_at,validated_by,reopened,custom_label,step_checklist').eq('worksite_id', selectedWsId).order('"order"', { ascending: true })
       .then(({ data }) => setOverrideOps((data ?? []) as Operation[]))
   }, [selectedWsId])
 

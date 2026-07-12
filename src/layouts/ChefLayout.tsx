@@ -6,8 +6,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
-import BlocageModal from '@/components/BlocageModal'
-import ViewSwitcher from '@/components/ViewSwitcher'
+import UrgenceModal from '@/components/UrgenceModal'
 import OfflineBanner from '@/components/OfflineBanner'
 import BlockageBanner from '@/components/BlockageBanner'
 import DemoBanner from '@/components/DemoBanner'
@@ -29,19 +28,21 @@ export default function ChefLayout() {
   const [outletKey,      setOutletKey]      = useState(0)
   const wsRef = useRef<HTMLDivElement>(null)
 
-  /* Compteur signalements non traités */
+  /* Compteur signalements non traités — chantier courant uniquement */
   useEffect(() => {
+    if (!currentWsId) { setPendingCount(0); return }
     async function loadCount() {
       const { count } = await supabase
         .from('requests')
         .select('id', { count: 'exact', head: true })
         .eq('handled', false)
+        .eq('worksite_id', currentWsId)
       setPendingCount(count ?? 0)
     }
     loadCount()
     const timer = setInterval(loadCount, 30_000)
     return () => clearInterval(timer)
-  }, [])
+  }, [currentWsId])
 
   /* Chantier courant */
   useEffect(() => {
@@ -145,7 +146,6 @@ export default function ChefLayout() {
 
         {/* Droite : actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <ViewSwitcher current="chef" />
           <button
             style={{ minHeight: '48px', minWidth: '48px', padding: '0.4rem 0.85rem', fontSize: '0.85rem', gap: '0.35rem', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 700 }}
             onClick={() => setShowBlocage(true)}
@@ -154,9 +154,10 @@ export default function ChefLayout() {
             Urgence
           </button>
           <div style={{ width: '1px', height: '28px', background: 'var(--color-bordure)' }} />
-          <button onClick={signOut} title="Déconnexion"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', color: 'var(--color-texte-doux)', minHeight: '48px', minWidth: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <LogOut size={18} />
+          <button onClick={signOut}
+            style={{ background: 'none', border: '1.5px solid var(--color-bordure)', borderRadius: '0.5rem', cursor: 'pointer', padding: '0.3rem 0.6rem', color: 'var(--color-texte-doux)', minHeight: '44px', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', fontWeight: 600 }}>
+            <LogOut size={15} />
+            Quitter
           </button>
         </div>
       </header>
@@ -191,7 +192,7 @@ export default function ChefLayout() {
         </NavLink>
         <NavLink to="/chef/valider" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <CheckSquare />
-          <span>Valider</span>
+          <span>Fin d'étape</span>
         </NavLink>
         <NavLink to="/chef/equipe" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <Users />
@@ -203,7 +204,7 @@ export default function ChefLayout() {
         </NavLink>
       </nav>
 
-      {showBlocage && <BlocageModal onClose={() => setShowBlocage(false)} />}
+      {showBlocage && <UrgenceModal onClose={() => setShowBlocage(false)} />}
     </div>
   )
 }

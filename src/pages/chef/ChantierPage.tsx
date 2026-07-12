@@ -57,6 +57,7 @@ export default function ChefChantierPage() {
 
   const [operators, setOperators] = useState<{ id: string; name: string; initials: string; entry: { id: string; clock_in: string; clock_out: string | null } | null }[]>([])
   const [pointing,  setPointing]  = useState<string | null>(null)
+  const [confirmPointing, setConfirmPointing] = useState<{ userId: string; type: 'in' | 'out'; entryId?: string; name: string } | null>(null)
 
   const [action,             setAction]             = useState<Action | null>(null)
   const [opCible,            setOpCible]            = useState<Operation | null>(null)
@@ -93,13 +94,13 @@ export default function ChefChantierPage() {
     ] = await Promise.all([
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
       supabase.from('timeentries').select('id,clock_in,clock_out,pause_min,user_id').eq('worksite_id', worksite.id).eq('date', today),
-      supabase.from('users').select('id, name, initials, role').in('role', ['operator', 'chef']),
-      supabase.from('reserves').select('id').eq('worksite_id', worksite.id).eq('status', 'ouverte'),
+      supabase.from('users').select('id, name, initials, role').in('role', ['operator', 'chef']).eq('current_worksite_id', worksite.id).limit(50),
+      supabase.from('reserves').select('id').eq('worksite_id', worksite.id).eq('status', 'ouverte').limit(200),
       supabase.from('blocages').select('started_at,type,description').eq('worksite_id', worksite.id).is('resolved_at', null).order('started_at', { ascending: false }).limit(1),
-      supabase.from('photos').select('id').eq('worksite_id', worksite.id).gte('taken_at', today + 'T00:00:00').lte('taken_at', today + 'T23:59:59'),
-      supabase.from('consumables_planned').select('qty_planned').eq('worksite_id', worksite.id).eq('kind', 'abrasif'),
-      supabase.from('consumables_variances').select('qty_extra').eq('worksite_id', worksite.id).eq('kind', 'abrasif'),
-      supabase.from('requests').select('id').eq('worksite_id', worksite.id).eq('handled', false),
+      supabase.from('photos').select('id').eq('worksite_id', worksite.id).gte('taken_at', today + 'T00:00:00').lte('taken_at', today + 'T23:59:59').limit(500),
+      supabase.from('consumables_planned').select('qty_planned').eq('worksite_id', worksite.id).eq('kind', 'abrasif').limit(50),
+      supabase.from('consumables_variances').select('qty_extra').eq('worksite_id', worksite.id).eq('kind', 'abrasif').limit(200),
+      supabase.from('requests').select('id').eq('worksite_id', worksite.id).eq('handled', false).limit(100),
     ])
 
     let heuresRealisees = 0
@@ -138,7 +139,7 @@ export default function ChefChantierPage() {
 
     setStats({
       operateursPresents:      presentIds.size,
-      operateursTotal:         usersTyped.length,
+      operateursTotal:         usersTyped.filter(u => u.role === 'operator').length,
       heuresRealisees,
       abrasifConsomme:         (abrasifEcarts ?? []).reduce((s, e) => s + e.qty_extra, 0),
       abrasifPrevu:            (abrasifPlanifie ?? []).reduce((s, p) => s + p.qty_planned, 0),
@@ -159,6 +160,7 @@ export default function ChefChantierPage() {
 
   async function quickPointIn(userId: string) {
     if (!worksite) return
+    setConfirmPointing(null)
     setPointing(userId)
     await supabase.from('timeentries').insert({
       user_id: userId, worksite_id: worksite.id,
@@ -170,6 +172,7 @@ export default function ChefChantierPage() {
   }
 
   async function quickPointOut(userId: string, entryId: string) {
+    setConfirmPointing(null)
     setPointing(userId)
     await supabase.from('timeentries').update({ clock_out: nowTime() }).eq('id', entryId)
     await loadStats()
@@ -232,8 +235,8 @@ export default function ChefChantierPage() {
       if (err) { setPinErreur('Erreur. Réessaie.'); setPinLoading(false); return }
       void supabase.from('journal').insert({
         type: 'operation_start', author: user.id, role: user.role, at: new Date().toISOString(),
-        action: `Démarrage — ${opCible.custom_label ?? opCible.type}`,
-        detail: { chantier: worksite?.name, operation: opCible.custom_label ?? opCible.type },
+        action: `Démarrage — ${opCible.custom_label ?? opCible.type}${forceStart ? ' [SANS CHECKLIST]' : ''}`,
+        detail: { chantier: worksite?.name, worksite_id: worksite?.id, operation: opCible.custom_label ?? opCible.type, ...(forceStart ? { checklist_ignoree: true } : {}) },
       })
     }
     if (action === 'rouvrir') {
@@ -246,7 +249,7 @@ export default function ChefChantierPage() {
       void supabase.from('journal').insert({
         type: 'operation_start', author: user.id, role: user.role, at: new Date().toISOString(),
         action: `Réouverture — ${opCible.custom_label ?? opCible.type}`,
-        detail: { chantier: worksite?.name, operation: opCible.custom_label ?? opCible.type, reouverture: true },
+        detail: { chantier: worksite?.name, worksite_id: worksite?.id, operation: opCible.custom_label ?? opCible.type, reouverture: true },
       })
     }
     setPinLoading(false); fermerModal(); refresh()
@@ -303,7 +306,9 @@ export default function ChefChantierPage() {
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.1rem' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ margin: '0 0 0.1rem', fontSize: '0.75rem', color: 'var(--color-texte-doux)', textTransform: 'capitalize' }}>{dateLabel}</p>
-            <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 0.1rem', lineHeight: 1.25 }}>{worksite.name}</h1>
+            <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 0.1rem', lineHeight: 1.25 }}>
+              Bonjour {user?.name?.split(' ')[0]} — {worksite.name}
+            </h1>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)' }}>{worksite.client} · {worksite.location}</p>
           </div>
         </div>
@@ -471,17 +476,46 @@ export default function ChefChantierPage() {
                         : 'Pas encore pointé'}
                     </p>
                   </div>
-                  {!op.entry?.clock_in && (
-                    <button onClick={() => quickPointIn(op.id)} disabled={pointing === op.id}
-                      style={{ background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: pointing === op.id ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, minHeight: '1.9rem' }}>
-                      {pointing === op.id ? <Loader size={12} style={{ animation: 'spin 1s linear infinite' }} /> : <><LogIn size={13} /> Arrivée</>}
-                    </button>
+                  {!op.entry?.clock_in && pointing !== op.id && (
+                    confirmPointing?.userId === op.id ? (
+                      <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+                        <button onClick={() => quickPointIn(op.id)}
+                          style={{ background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                          ✓ Confirmer
+                        </button>
+                        <button onClick={() => setConfirmPointing(null)}
+                          style={{ background: 'none', border: '1.5px solid var(--color-bordure)', borderRadius: '0.4rem', padding: '0.3rem 0.5rem', fontSize: '0.75rem', cursor: 'pointer', color: 'var(--color-texte-doux)' }}>
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setConfirmPointing({ userId: op.id, type: 'in', name: op.name })}
+                        style={{ background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, minHeight: '1.9rem' }}>
+                        <LogIn size={13} /> Arrivée
+                      </button>
+                    )
                   )}
-                  {op.entry?.clock_in && !op.entry.clock_out && (
-                    <button onClick={() => quickPointOut(op.id, op.entry!.id)} disabled={pointing === op.id}
-                      style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: pointing === op.id ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, minHeight: '1.9rem' }}>
-                      {pointing === op.id ? <Loader size={12} style={{ animation: 'spin 1s linear infinite' }} /> : <><LogOutIcon size={13} /> Sortie</>}
-                    </button>
+                  {pointing === op.id && (
+                    <Loader size={16} style={{ animation: 'spin 1s linear infinite', flexShrink: 0, color: 'var(--color-ydem)' }} />
+                  )}
+                  {op.entry?.clock_in && !op.entry.clock_out && pointing !== op.id && (
+                    confirmPointing?.userId === op.id ? (
+                      <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+                        <button onClick={() => quickPointOut(op.id, op.entry!.id)}
+                          style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                          ✓ Confirmer
+                        </button>
+                        <button onClick={() => setConfirmPointing(null)}
+                          style={{ background: 'none', border: '1.5px solid var(--color-bordure)', borderRadius: '0.4rem', padding: '0.3rem 0.5rem', fontSize: '0.75rem', cursor: 'pointer', color: 'var(--color-texte-doux)' }}>
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setConfirmPointing({ userId: op.id, type: 'out', entryId: op.entry!.id, name: op.name })}
+                        style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0, minHeight: '1.9rem' }}>
+                        <LogOutIcon size={13} /> Sortie
+                      </button>
+                    )
                   )}
                   {op.entry?.clock_out && <CheckCircle size={16} color="#16a34a" style={{ flexShrink: 0 }} />}
                 </div>

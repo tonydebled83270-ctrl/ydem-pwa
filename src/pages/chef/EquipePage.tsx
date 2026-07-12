@@ -152,7 +152,7 @@ function AffecterModal({ op, worksites, activeOps, onSave, onCancel, saving }: {
   function opEnCoursLabel(wsId: string): string | null {
     const op = activeOps.find(o => o.worksite_id === wsId)
     if (!op) return null
-    return OPERATION_LABELS[op.type as OperationType] ?? op.type
+    return op.custom_label ?? OPERATION_LABELS[op.type as OperationType] ?? op.type
   }
 
   const hasActiveOp = (wsId: string) => activeOps.some(o => o.worksite_id === wsId)
@@ -488,8 +488,8 @@ function LigneHoraire({ e, operateurs }: { e: TimeEntry; operateurs: User[] }) {
         <span style={{ fontWeight: 700, fontSize: '0.9rem', color: h !== null ? 'var(--color-ydem-dark)' : 'var(--color-texte-doux)', minWidth: '3.2rem', textAlign: 'right' }}>
           {h !== null ? fmtH(h) : '—'}
         </span>
-        {e.corrected_at && <span style={{ fontSize: '0.6rem', color: '#6b21a8', fontWeight: 700 }}>COR</span>}
-        {e.source === 'manuelle' && !e.corrected_at && <span style={{ fontSize: '0.6rem', color: 'var(--color-alerte-orange)', fontWeight: 700 }}>MAN</span>}
+        {e.corrected_at && <span style={{ fontSize: '0.65rem', color: '#6b21a8', fontWeight: 700, background: '#faf5ff', borderRadius: '3px', padding: '0.05rem 0.3rem' }}>Modifié</span>}
+        {e.source === 'manuelle' && !e.corrected_at && <span style={{ fontSize: '0.65rem', color: 'var(--color-alerte-orange)', fontWeight: 700, background: '#fff7ed', borderRadius: '3px', padding: '0.05rem 0.3rem' }}>Manuel</span>}
         {e.validated_at && <CheckCircle size={13} color="#16a34a" />}
       </div>
       {(e.corrected_at || e.source === 'manuelle') && (
@@ -524,7 +524,7 @@ function VueMensuelle({ worksiteId, operateurs }: { worksiteId: string; operateu
     setLoading(true)
     const { data } = await supabase
       .from('timeentries')
-      .select('*')
+      .select('user_id,worksite_id,operation_id,date,clock_in,clock_out,pause_min,source,corrected_by,corrected_at,correction_reason,validated_at')
       .eq('worksite_id', worksiteId)
       .gte('date', debut)
       .lte('date', fin)
@@ -715,7 +715,7 @@ type Modal =
   | { kind: 'manuel';   op: User }
   | { kind: 'corriger'; op: User; entry: TimeEntry }
 
-type ActiveOp = { id: string; worksite_id: string; type: string }
+type ActiveOp = { id: string; worksite_id: string; type: string; custom_label: string | null }
 
 export default function EquipePage() {
   const { worksite, operations, loading: wsLoading } = useWorksite()
@@ -744,8 +744,11 @@ export default function EquipePage() {
   const [departOut,     setDepartOut]     = useState('')
   const [departPause,   setDepartPause]   = useState('0')
   const [departSaving,  setDepartSaving]  = useState(false)
+  const [departAlerte,  setDepartAlerte]  = useState<{ entryId: string; clockIn: string; duree: string } | null>(null)
   const [savingArr,     setSavingArr]     = useState<string | null>(null)
   const [savingAll,     setSavingAll]     = useState(false)
+  const [confirmTousPresents, setConfirmTousPresents] = useState(false)
+  const [confirmFeuille,      setConfirmFeuille]      = useState(false)
 
   const isToday   = dateSel === todayStr()
   const opEnCours = operations.find(o => o.status === 'en_cours') ?? null
@@ -775,10 +778,10 @@ export default function EquipePage() {
 
     const today = todayStr()
     const [{ data: users }, { data: te, error: teErr }, { data: wsList }, { data: opsList }, { data: clInst }, { data: absData }] = await Promise.all([
-      supabase.from('users').select('*').in('role', ['operator', 'chef']).or('archived.is.null,archived.eq.false').order('name'),
-      supabase.from('timeentries').select('*').eq('date', dateSel).eq('worksite_id', worksite.id),
+      supabase.from('users').select('id,name,initials,role,current_worksite_id,assigned_chef_id').in('role', ['operator', 'chef']).or('archived.is.null,archived.eq.false').neq('is_demo', true).neq('ghost_worker', true).order('name'),
+      supabase.from('timeentries').select('id,user_id,worksite_id,operation_id,date,clock_in,clock_out,pause_min,source,corrected_by,corrected_at').eq('date', dateSel).eq('worksite_id', worksite.id),
       supabase.from('worksites').select('id, name, client, status').neq('status', 'termine').order('created_at', { ascending: false }),
-      supabase.from('operations').select('id, worksite_id, type, status').eq('status', 'en_cours'),
+      supabase.from('operations').select('id, worksite_id, type, status, custom_label').eq('status', 'en_cours'),
       supabase.from('checklist_instances').select('id').eq('worksite_id', worksite.id).eq('date', today).limit(1),
       supabase.from('absences').select('*').eq('worksite_id', worksite.id).eq('date', dateSel),
     ])
@@ -831,12 +834,12 @@ export default function EquipePage() {
   }
 
   /* ── Pointer toute l'équipe ── */
-  async function tousPresents() {
+  async function executerTousPresents() {
     if (!isToday || checklistFaite === false) return
     setSavingAll(true)
     setErreur('')
+    setConfirmTousPresents(false)
     const heure = nowHHMM() + ':00'
-    // Seulement ceux sans aucun créneau aujourd'hui (ni pointés, ni absents)
     const sansPointage = operateurs.filter(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id))
     await Promise.all(sansPointage.map(async op => {
       const opWsId  = wsOfOp(op)
@@ -900,19 +903,29 @@ export default function EquipePage() {
       setErreur("L'heure de départ doit être après l'heure d'arrivée.")
       return
     }
+    const dureeMin = oH * 60 + oM - iH * 60 - iM - (parseInt(departPause) || 0)
+    if (dureeMin > 600) {
+      const h = Math.floor(dureeMin / 60)
+      const m = dureeMin % 60
+      setDepartAlerte({ entryId, clockIn, duree: `${h}h${m.toString().padStart(2, '0')}` })
+      return
+    }
+    await executerDepart(entryId)
+  }
+
+  async function executerDepart(entryId: string) {
     setDepartSaving(true)
     setErreur('')
-
     const { data, error } = await supabase
       .from('timeentries')
       .update({ clock_out: departOut + ':00', pause_min: parseInt(departPause) || 0 })
       .eq('id', entryId)
       .select()
-
     setDepartSaving(false)
     if (error)                      { setErreur('Départ impossible : ' + error.message); return }
     if (!data || data.length === 0) { setErreur('Départ impossible : aucune ligne mise à jour'); return }
     setDepartEntryId(null)
+    setDepartAlerte(null)
     await refresh()
   }
 
@@ -958,13 +971,19 @@ export default function EquipePage() {
   }
 
   /* ── Valider la feuille ── */
-  async function validerFeuille() {
+  function validerFeuille() {
     if (!chef) return
     const sansDepart = entries.filter(e => !e.clock_out)
     if (sansDepart.length > 0) {
       setErreur(`${sansDepart.length} opérateur(s) sont encore pointés (départ non enregistré). Enregistre leur départ avant de valider.`)
       return
     }
+    setConfirmFeuille(true)
+  }
+
+  async function executerValiderFeuille() {
+    if (!chef) return
+    setConfirmFeuille(false)
     const ids = entries.filter(e => !e.validated_at).map(e => e.id)
     if (ids.length === 0) return
     const { error } = await supabase
@@ -1048,7 +1067,7 @@ export default function EquipePage() {
             </p>
             {opActif ? (
               <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--color-ydem-dark)', fontWeight: 600 }}>
-                ▶ {OPERATION_LABELS[opActif.type as OperationType] ?? opActif.type} en cours
+                ▶ {opActif.custom_label ?? OPERATION_LABELS[opActif.type as OperationType] ?? opActif.type} en cours
               </p>
             ) : (
               <p style={{ margin: 0, fontSize: '0.7rem', color: '#d97706', fontWeight: 600 }}>
@@ -1385,16 +1404,39 @@ export default function EquipePage() {
 
           {/* Pointer toute l'équipe */}
           {isToday && checklistFaite !== false && operateurs.some(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id) && activeOpForWs(wsOfOp(op))) && (
-            <button
-              onClick={tousPresents}
-              disabled={savingAll}
-              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.9rem 1rem', background: '#166534', color: '#fff', border: 'none', borderRadius: '0.75rem', fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer', minHeight: '3rem', boxShadow: '0 2px 8px rgba(22,101,52,0.25)' }}
-            >
-              {savingAll
-                ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                : <><Users size={18} /> Pointer toute l'équipe</>
-              }
-            </button>
+            <>
+              {!confirmTousPresents ? (
+                <button
+                  onClick={() => setConfirmTousPresents(true)}
+                  disabled={savingAll}
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.9rem 1rem', background: '#166534', color: '#fff', border: 'none', borderRadius: '0.75rem', fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer', minHeight: '3rem', boxShadow: '0 2px 8px rgba(22,101,52,0.25)' }}
+                >
+                  {savingAll
+                    ? <Loader size={18} style={{ animation: 'spin 1s linear infinite' }} />
+                    : <><Users size={18} /> Pointer toute l'équipe</>
+                  }
+                </button>
+              ) : (
+                <div style={{ background: '#f0fdf4', border: '2px solid #16a34a', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '0.75rem' }}>
+                  <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '0.9rem', color: '#14532d' }}>
+                    Confirmer la présence de {operateurs.filter(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id) && activeOpForWs(wsOfOp(op))).length} personne(s) à {nowHHMM()} ?
+                  </p>
+                  <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#166534' }}>
+                    {operateurs.filter(op => getEntriesForUser(op.id).length === 0 && !getAbsence(op.id) && activeOpForWs(wsOfOp(op))).map(op => op.name).join(', ')}
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button onClick={() => setConfirmTousPresents(false)}
+                      style={{ flex: 1, padding: '0.65rem', borderRadius: '0.55rem', border: '1.5px solid var(--color-bordure)', background: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}>
+                      Annuler
+                    </button>
+                    <button onClick={executerTousPresents} disabled={savingAll}
+                      style={{ flex: 2, padding: '0.65rem', borderRadius: '0.55rem', border: 'none', background: '#166534', color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
+                      {savingAll ? <Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <><Users size={15} /> Confirmer</>}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           {/* Cartes opérateurs */}
@@ -1444,9 +1486,30 @@ export default function EquipePage() {
           {/* Valider la feuille */}
           {entries.length > 0 && !feuilleOk && (
             <div style={{ position: 'sticky', bottom: 0, paddingBottom: '0.75rem', paddingTop: '0.25rem', background: 'var(--color-surface)', borderTop: '1px solid var(--color-bordure)' }}>
-              <button className="btn btn-primary btn-lg btn-full" onClick={validerFeuille}>
-                <CheckCircle size={20} /> Valider la feuille du {isToday ? 'jour' : labelDate(dateSel).split(' ').slice(0, 2).join(' ')}
-              </button>
+              {!confirmFeuille ? (
+                <button className="btn btn-primary btn-lg btn-full" onClick={validerFeuille}>
+                  <CheckCircle size={20} /> Valider la feuille du {isToday ? 'jour' : labelDate(dateSel).split(' ').slice(0, 2).join(' ')}
+                </button>
+              ) : (
+                <div style={{ background: '#eff6ff', border: '2px solid #3b82f6', borderRadius: '0.75rem', padding: '0.85rem 1rem' }}>
+                  <p style={{ margin: '0 0 0.35rem', fontWeight: 700, fontSize: '0.9rem', color: '#1e40af' }}>
+                    Confirmer la validation ?
+                  </p>
+                  <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#1e40af' }}>
+                    Tu valides {entries.filter(e => !e.validated_at).length} créneau(x) pour {isToday ? "aujourd'hui" : labelDate(dateSel).split(' ').slice(0, 2).join(' ')}. Action définitive.
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button onClick={() => setConfirmFeuille(false)}
+                      style={{ flex: 1, padding: '0.65rem', borderRadius: '0.55rem', border: '1.5px solid var(--color-bordure)', background: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}>
+                      Annuler
+                    </button>
+                    <button onClick={executerValiderFeuille}
+                      style={{ flex: 2, padding: '0.65rem', borderRadius: '0.55rem', border: 'none', background: 'var(--color-ydem)', color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
+                      <CheckCircle size={15} /> Confirmer la validation
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -1507,6 +1570,36 @@ export default function EquipePage() {
           onCancel={() => setModal(null)}
           saving={modalSaving}
         />
+      )}
+
+      {/* Modal alerte heures excessives (> 10h) */}
+      {departAlerte && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '400px', borderRadius: '1rem', overflow: 'hidden', border: '2px solid #f59e0b' }}>
+            <div style={{ background: '#fff7ed', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <AlertTriangle size={22} color="#d97706" />
+              <span style={{ fontWeight: 700, fontSize: '1rem', color: '#92400e' }}>Durée inhabituellement longue</span>
+            </div>
+            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--color-texte)' }}>
+                Tu es sur le point d'enregistrer <strong>{departAlerte.duree}</strong> de travail. C'est une durée exceptionnelle.
+              </p>
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-texte-doux)' }}>
+                Vérifie que l'heure d'arrivée et de départ sont correctes avant de confirmer.
+              </p>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button onClick={() => setDepartAlerte(null)}
+                  style={{ flex: 1, padding: '0.75rem', borderRadius: '0.6rem', border: '1.5px solid var(--color-bordure)', background: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
+                  Corriger
+                </button>
+                <button onClick={() => executerDepart(departAlerte.entryId)}
+                  style={{ flex: 1, padding: '0.75rem', borderRadius: '0.6rem', border: 'none', background: '#d97706', color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem' }}>
+                  Confirmer {departAlerte.duree}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>

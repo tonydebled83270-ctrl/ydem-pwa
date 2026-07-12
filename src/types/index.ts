@@ -122,6 +122,7 @@ export interface WorksiteTypeStep {
   id: string
   label: string
   ordre: number
+  type?: OperationType                           // type de base pour PHOTOS_OBLIGATOIRES et conditions météo
   checklist:                StepChecklistItem[]  // fin d'étape
   checklist_debut:          StepChecklistItem[]  // matin standard quand cette étape est active
   checklist_debut_confine:  StepChecklistItem[]  // matin confiné quand cette étape est active
@@ -301,6 +302,7 @@ export interface InstallationEquipement {
   equipement_id: string
   compresseur_ie_id: string | null
   tremie_ie_id: string | null
+  depoussiéreur_ie_id: string | null
   niveau_gnr_depart: number | null
   quantite_abrasif_depart: number | null
   heure_chargement: string | null

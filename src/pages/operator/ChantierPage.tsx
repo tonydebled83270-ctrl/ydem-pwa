@@ -52,6 +52,7 @@ export default function OperatorChantierPage() {
     <div>
       {/* Carte chantier */}
       <div className="card" style={{ marginBottom: '1.25rem', background: 'var(--color-ydem-light)', border: 'none' }}>
+        <p style={{ margin: '0 0 0.15rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-ydem-dark)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mon planning</p>
         <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 0.2rem' }}>
           {worksite.name}
         </h1>
@@ -95,7 +96,7 @@ export default function OperatorChantierPage() {
               <Loader size={22} style={{ animation: 'spin 2s linear infinite' }} />
             </span>
             <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
-              {OPERATION_LABELS[opEnCours.type as OperationType] ?? opEnCours.type}
+              {opEnCours.custom_label ?? OPERATION_LABELS[opEnCours.type as OperationType] ?? opEnCours.type}
             </p>
           </div>
           {opEnCours.planned_hours != null && (
@@ -108,7 +109,7 @@ export default function OperatorChantierPage() {
 
       {/* Liste des 6 étapes */}
       <h2 style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-texte-doux)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.5rem' }}>
-        Les 6 étapes
+        Les {operations.length} étape{operations.length > 1 ? 's' : ''}
       </h2>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
@@ -142,7 +143,7 @@ export default function OperatorChantierPage() {
                   <span style={{ color: 'var(--color-texte-doux)', marginRight: '0.35rem', fontSize: '0.78rem' }}>
                     {i + 1}.
                   </span>
-                  {OPERATION_LABELS[op.type as OperationType] ?? op.type}
+                  {op.custom_label ?? OPERATION_LABELS[op.type as OperationType] ?? op.type}
                   {op.reopened && (
                     <span style={{ marginLeft: '0.4rem', fontSize: '0.7rem', color: 'var(--color-alerte-orange)', fontWeight: 600 }}>
                       (reprise)

@@ -34,35 +34,44 @@ const SECTIONS: { id: string; label: string; types: PhotoType[] }[] = [
     id: 'sablage',
     label: 'Sablage',
     types: [
-      { value: 'avant_sablage',    label: 'Avant sablage' },
-      { value: 'sablage_surface',  label: 'Surface sablée' },
-      { value: 'sablage_rugosite', label: 'Rugosité mesurée' },
-      { value: 'detail_sablage',   label: 'Détail / zone sablée' },
+      { value: 'avant_sablage',    label: 'Avant sablage — état initial' },
+      { value: 'sablage_surface',  label: 'Surface sablée — résultat' },
+      { value: 'sablage_rugosite', label: 'Mesure rugosité (peigne/comparateur)' },
+      { value: 'detail_sablage',   label: 'Détail zone sablée' },
     ],
   },
   {
     id: 'peinture',
     label: 'Peinture',
     types: [
-      { value: 'peinture_prep',  label: 'Préparation zone' },
-      { value: 'peinture_zone',  label: 'Zone peinte' },
-      { value: 'peinture_wft',   label: 'Jauge WFT' },
-      { value: 'peinture_lot',   label: 'Lot de peinture — étiquette', flask: true },
+      { value: 'peinture_prep',  label: 'Zone préparée avant peinture' },
+      { value: 'peinture_zone',  label: 'Zone peinte — résultat' },
+      { value: 'peinture_wft',   label: 'Épaisseur mouillée (jauge WFT)' },
+      { value: 'peinture_lot',   label: 'Étiquette du pot de peinture', flask: true },
+    ],
+  },
+  {
+    id: 'repli',
+    label: 'Repli / Contrôle final',
+    types: [
+      { value: 'repli_dft',    label: 'Épaisseur sèche (appareil DFT)' },
+      { value: 'repli_zone',   label: 'Zone livrée — vue d\'ensemble' },
+      { value: 'repli_detail', label: 'Détail finition' },
     ],
   },
   {
     id: 'tolerie',
     label: 'Tôlerie / Chaudronnerie',
     types: [
-      { value: 'tolerie_avant', label: 'État tôlerie — avant chaudronnerie' },
-      { value: 'tolerie_apres', label: 'État tôlerie — après chaudronnerie' },
+      { value: 'tolerie_avant', label: 'Tôlerie — état avant travaux' },
+      { value: 'tolerie_apres', label: 'Tôlerie — état après travaux' },
     ],
   },
   {
     id: 'autre',
     label: 'Autre',
     types: [
-      { value: 'autre', label: 'Photo libre' },
+      { value: 'autre', label: 'Photo libre (sans catégorie)' },
     ],
   },
 ]
@@ -100,6 +109,7 @@ const LABEL_MAP: Record<string, string> = {
   tolerie_apres:    'Tôlerie après',
   repli_dft:        'Épaisseur DFT',
   repli_zone:       'Zone livrée',
+  repli_detail:     'Détail finition',
   autre:            'Autre',
 }
 
@@ -201,7 +211,7 @@ export default function PhotosPage() {
     setLoading(false)
   }
 
-  useEffect(() => { load() }, [worksite?.id])
+  useEffect(() => { load() }, [worksite?.id, opEnCours?.id])
 
   /* ── Modal ───────────────────────────────────────────────────── */
 
@@ -420,17 +430,32 @@ export default function PhotosPage() {
         </div>
       )}
 
-      {/* ── Bouton principal ── */}
-      <button onClick={() => ouvrirModal()}
-        style={{ width: '100%', padding: '1.1rem 1rem', borderRadius: '0.9rem', background: 'var(--color-ydem)', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: '0.9rem', cursor: 'pointer', marginBottom: '1.25rem', boxShadow: '0 4px 14px rgba(63,160,214,0.38)' }}>
-        <Camera size={32} color="#fff" style={{ flexShrink: 0 }} />
-        <div style={{ textAlign: 'left' }}>
-          <div style={{ fontWeight: 800, fontSize: '1rem' }}>Prendre une photo</div>
-          <div style={{ fontSize: '0.72rem', opacity: 0.85, marginTop: '0.08rem' }}>
-            {opEnCours ? `Rattachée à : ${opLabel(opEnCours)}` : 'Sablage · Peinture · Tôlerie · Autre'}
+      {/* ── Boutons photo ── */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem' }}>
+        {/* Photo rapide — va directement à la caméra */}
+        <button onClick={() => ouvrirModal('autre')}
+          style={{ width: '100%', padding: '1.1rem 1rem', borderRadius: '0.9rem', background: 'var(--color-ydem)', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: '0.9rem', cursor: 'pointer', boxShadow: '0 4px 14px rgba(63,160,214,0.38)' }}>
+          <Camera size={32} color="#fff" style={{ flexShrink: 0 }} />
+          <div style={{ textAlign: 'left' }}>
+            <div style={{ fontWeight: 800, fontSize: '1rem' }}>Photo rapide</div>
+            <div style={{ fontSize: '0.78rem', opacity: 0.9, marginTop: '0.08rem' }}>
+              Prendre directement — sans choisir le type
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+
+        {/* Choisir le type — pour les photos précises */}
+        <button onClick={() => ouvrirModal()}
+          style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: 'var(--color-fond)', color: 'var(--color-texte)', border: '1.5px solid var(--color-bordure)', display: 'flex', alignItems: 'center', gap: '0.65rem', cursor: 'pointer' }}>
+          <Camera size={20} color="var(--color-ydem-dark)" style={{ flexShrink: 0 }} />
+          <div style={{ textAlign: 'left' }}>
+            <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Photo avec catégorie</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--color-texte-doux)', marginTop: '0.05rem' }}>
+              Sablage · Peinture · Rugosité · Autre
+            </div>
+          </div>
+        </button>
+      </div>
 
       {/* ── Photos du jour ── */}
       {loading ? (
@@ -545,12 +570,25 @@ export default function PhotosPage() {
                     </div>
                   </button>
 
-                  {erreur && <p style={{ margin: 0, color: '#dc2626', fontSize: '0.8rem' }}>{erreur}</p>}
+                  {erreur && (
+                    <div style={{ background: '#fee2e2', border: '1.5px solid #fca5a5', borderRadius: '0.55rem', padding: '0.65rem 0.85rem' }}>
+                      <p style={{ margin: '0 0 0.3rem', color: '#dc2626', fontSize: '0.82rem', fontWeight: 700 }}>Envoi échoué</p>
+                      <p style={{ margin: '0 0 0.55rem', color: '#b91c1c', fontSize: '0.78rem', lineHeight: 1.4 }}>
+                        Ta photo est prête mais n'a pas pu être envoyée. Vérifie ta connexion puis clique sur « Réessayer ».
+                      </p>
+                      <button onClick={uploadPhoto} disabled={uploading}
+                        style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.45rem', padding: '0.5rem 0.85rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <RotateCcw size={14} /> Réessayer
+                      </button>
+                    </div>
+                  )}
 
-                  <button onClick={uploadPhoto} disabled={uploading}
-                    style={{ background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.65rem', padding: '0.85rem', fontSize: '0.93rem', fontWeight: 700, cursor: uploading ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', opacity: uploading ? 0.7 : 1 }}>
-                    {uploading ? <><Loader size={17} style={{ animation: 'spin 1s linear infinite' }} /> Envoi…</> : <><Upload size={17} /> Enregistrer</>}
-                  </button>
+                  {!erreur && (
+                    <button onClick={uploadPhoto} disabled={uploading}
+                      style={{ background: 'var(--color-ydem)', color: '#fff', border: 'none', borderRadius: '0.65rem', padding: '0.85rem', fontSize: '0.93rem', fontWeight: 700, cursor: uploading ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', opacity: uploading ? 0.7 : 1 }}>
+                      {uploading ? <><Loader size={17} style={{ animation: 'spin 1s linear infinite' }} /> Envoi…</> : <><Upload size={17} /> Enregistrer</>}
+                    </button>
+                  )}
 
                   <button onClick={recommencer}
                     style={{ background: 'none', border: '1.5px solid var(--color-bordure)', borderRadius: '0.55rem', padding: '0.6rem', fontSize: '0.83rem', fontWeight: 600, cursor: 'pointer', color: 'var(--color-texte-doux)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
@@ -562,7 +600,7 @@ export default function PhotosPage() {
               {/* ── Sélecteur par thème ── */}
               {!uploadOk && !preview && (() => {
                 const opSectionMap: Record<string, string> = {
-                  sablage: 'sablage', peinture: 'peinture', repli: 'sablage', tolerie: 'tolerie',
+                  sablage: 'sablage', peinture: 'peinture', repli: 'repli', tolerie: 'tolerie',
                 }
                 const primarySectionId = opEnCours ? (opSectionMap[opEnCours.type] ?? null) : null
                 const sectionsToShow = (!primarySectionId || showAllTypes)

@@ -5,7 +5,6 @@ import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import type { Worksite } from '@/types'
 import UrgenceModal from '@/components/UrgenceModal'
-import ViewSwitcher from '@/components/ViewSwitcher'
 import OfflineBanner from '@/components/OfflineBanner'
 import DemoBanner from '@/components/DemoBanner'
 import logoYdem from '@/assets/logo-ydem.png'
@@ -35,9 +34,10 @@ export default function OperatorLayout() {
 
     const { data: wsList } = await supabase
       .from('worksites')
-      .select('*')
+      .select('id,name,client,status,created_at')
       .neq('status', 'termine')
       .order('created_at', { ascending: false })
+      .limit(50)
     const list = (wsList ?? []) as Worksite[]
     setAllWorksites(list)
 
@@ -144,7 +144,6 @@ export default function OperatorLayout() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <ViewSwitcher current="operateur" />
           <button
             style={{ minHeight: '48px', minWidth: '48px', padding: '0.3rem 0.7rem', fontSize: '0.82rem', gap: '0.3rem', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 700 }}
             onClick={() => setShowBlocage(true)}
@@ -153,9 +152,10 @@ export default function OperatorLayout() {
             Urgence
           </button>
           <div style={{ width: '1px', height: '28px', background: 'var(--color-bordure)' }} />
-          <button onClick={signOut} title="Déconnexion"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', color: 'var(--color-texte-doux)', minHeight: '48px', minWidth: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <LogOut size={18} />
+          <button onClick={signOut}
+            style={{ background: 'none', border: '1.5px solid var(--color-bordure)', borderRadius: '0.5rem', cursor: 'pointer', padding: '0.3rem 0.6rem', color: 'var(--color-texte-doux)', minHeight: '44px', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', fontWeight: 600 }}>
+            <LogOut size={15} />
+            Quitter
           </button>
         </div>
       </header>
@@ -172,7 +172,7 @@ export default function OperatorLayout() {
       <nav className="bottom-nav" aria-label="Navigation opérateur">
         <NavLink to="/operateur/operation" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <Wrench />
-          <span>Opération</span>
+          <span>Ma journée</span>
         </NavLink>
         <NavLink to="/operateur/photos" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <Camera />
@@ -180,11 +180,11 @@ export default function OperatorLayout() {
         </NavLink>
         <NavLink to="/operateur/chantier" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <BarChart2 />
-          <span>Avancement</span>
+          <span>Planning</span>
         </NavLink>
         <NavLink to="/operateur/signaler" className={({ isActive }) => `bottom-nav-item${isActive ? ' active' : ''}`}>
           <AlertTriangle />
-          <span>Signaler</span>
+          <span>Contacter</span>
         </NavLink>
       </nav>
 

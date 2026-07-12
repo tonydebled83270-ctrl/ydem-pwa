@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { supabase } from '@/lib/supabase'
 import logoYdem from '@/assets/logo-ydem.png'
 
 export default function LoginPage() {
@@ -8,6 +9,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [resetMode, setResetMode] = useState(false)
+  const [resetSent, setResetSent] = useState(false)
+  const [resetLoading, setResetLoading] = useState(false)
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -18,6 +22,18 @@ export default function LoginPage() {
       setError('Email ou mot de passe incorrect.')
     }
     setLoading(false)
+  }
+
+  async function handleReset(e: FormEvent) {
+    e.preventDefault()
+    if (!email.trim()) { setError('Entre ton email d\'abord.'); return }
+    setError(null)
+    setResetLoading(true)
+    await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    })
+    setResetLoading(false)
+    setResetSent(true)
   }
 
   return (
@@ -42,7 +58,7 @@ export default function LoginPage() {
 
       {/* Formulaire */}
       <form
-        onSubmit={handleSubmit}
+        onSubmit={resetMode ? handleReset : handleSubmit}
         style={{
           width: '100%',
           maxWidth: '400px',
@@ -52,6 +68,16 @@ export default function LoginPage() {
         }}
       >
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+
+          {resetMode && (
+            <div>
+              <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '1rem' }}>Réinitialiser le mot de passe</p>
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-texte-doux)', lineHeight: 1.5 }}>
+                Entre ton email. Tu recevras un lien pour choisir un nouveau mot de passe.
+              </p>
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="email"
@@ -71,29 +97,37 @@ export default function LoginPage() {
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="password"
-              style={{ display: 'block', fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}
-            >
-              Mot de passe
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              className="input"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
+          {!resetMode && (
+            <div>
+              <label
+                htmlFor="password"
+                style={{ display: 'block', fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}
+              >
+                Mot de passe
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                className="input"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+          )}
 
           {error && (
             <p role="alert" style={{ color: 'var(--color-alerte-rouge)', fontSize: '0.9rem', margin: 0, padding: '0.5rem 0.75rem', background: '#fee2e2', borderRadius: '0.5rem' }}>
               {error}
             </p>
+          )}
+
+          {resetSent && (
+            <div role="status" style={{ fontSize: '0.88rem', padding: '0.75rem', background: '#dcfce7', border: '1px solid #86efac', borderRadius: '0.5rem', color: '#14532d', fontWeight: 600 }}>
+              Email envoyé ! Vérifie ta boîte mail et clique sur le lien pour choisir un nouveau mot de passe.
+            </div>
           )}
 
           {profileError && !error && (
@@ -114,14 +148,32 @@ export default function LoginPage() {
             </div>
           )}
 
+          {!resetMode && (
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-texte-doux)', textAlign: 'center', lineHeight: 1.4 }}>
+              L'app se souviendra de toi sur cet appareil.
+            </p>
+          )}
+
           <button
             type="submit"
             className="btn btn-primary btn-lg btn-full"
             disabled={loading}
             style={{ marginTop: '0.25rem' }}
           >
-            {loading ? 'Connexion…' : 'Se connecter'}
+            {resetMode
+              ? (resetLoading ? 'Envoi…' : 'Envoyer le lien')
+              : (loading ? 'Connexion…' : 'Se connecter')}
           </button>
+
+          {!resetSent && (
+            <button
+              type="button"
+              onClick={() => { setResetMode(v => !v); setError(null); setResetSent(false) }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-ydem)', fontSize: '0.85rem', padding: 0, textDecoration: 'underline', alignSelf: 'center' }}
+            >
+              {resetMode ? '← Retour à la connexion' : 'Mot de passe oublié ?'}
+            </button>
+          )}
         </div>
       </form>
 
